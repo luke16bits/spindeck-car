@@ -62,7 +62,6 @@
     btnNextAlbumShelf: document.getElementById("btnNextAlbumShelf"),
     counterFill: document.getElementById("counterFill"),
     errorBanner: document.getElementById("errorBanner"),
-    permWarning: document.getElementById("permWarning"),
     lyricsBody: document.getElementById("lyricsBody"),
     timeElapsed: document.getElementById("timeElapsed"),
     timeTotal: document.getElementById("timeTotal"),
@@ -74,7 +73,6 @@
     librarySearch: document.getElementById("librarySearch"),
     libraryStatus: document.getElementById("libraryStatus"),
     albumGrid: document.getElementById("albumGrid"),
-    notifStatusText: document.getElementById("notifStatusText"),
     btnSpeed33: document.getElementById("btnSpeed33"),
     btnSpeed45: document.getElementById("btnSpeed45"),
     btnDockLayout: document.getElementById("btnDockLayout"),
@@ -1319,8 +1317,6 @@
   document.getElementById("btnPlinthPower").addEventListener("click", () => bridge && bridge.playPause());
   document.getElementById("btnNext").addEventListener("click", () => bridge && bridge.next());
   document.getElementById("btnPrev").addEventListener("click", () => bridge && bridge.prev());
-  document.getElementById("btnGrantNotif").addEventListener("click", () => bridge && bridge.openNotificationSettings());
-  document.getElementById("btnNotifSettings").addEventListener("click", () => bridge && bridge.openNotificationSettings());
   document.getElementById("btnPickMaster").addEventListener("click", () => bridge && bridge.pickMasterFolder());
   document.getElementById("btnSettingsPickFolder").addEventListener("click", () => bridge && bridge.pickMasterFolder());
   document.getElementById("btnRescan").addEventListener("click", () => bridge && bridge.rescanLibrary());
@@ -1658,12 +1654,6 @@
     if (typeof state.volume === "number") {
       els.volumeBar.value = state.volume;
     }
-
-    const permOk = !!(state && state.hasNotificationPermission);
-    els.permWarning.classList.toggle("hidden", permOk || (state && state.activeKind === "local") || tidalAccount.signedIn);
-    els.notifStatusText.textContent = permOk
-      ? "Permissão ativa para players externos."
-      : "Opcional: ative caso queira ler apps externos.";
 
     if (track && track.error) {
       els.errorBanner.textContent = track.error;

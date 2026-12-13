@@ -1636,6 +1636,15 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .tidal-hero h2 { margin: 0; font-size: 22px; }
 .tidal-hero p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.tidal-disclaimer {
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 224, 185, 0.88);
+  background: rgba(224, 131, 53, 0.12);
+  border: 1px solid rgba(224, 131, 53, 0.34);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
 
 .tidal-browse-box {
   flex: 1;

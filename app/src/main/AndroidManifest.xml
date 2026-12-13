@@ -6,15 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <queries>
-        <package android:name="com.aspiro.tidal" />
-        <package android:name="io.github.yyan115.opentune" />
-        <package android:name="io.github.yyan115.opentune.debug" />
-        <package android:name="com.spotify.music" />
-    </queries>
 
     <application
         android:allowBackup="false"
@@ -41,16 +33,6 @@
                 <data android:scheme="tidal" android:host="login" android:pathPrefix="/auth" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".MediaBridgeService"
-            android:exported="true"
-            android:label="SpinDeck Media Bridge"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <service
             android:name=".LocalPlaybackService"

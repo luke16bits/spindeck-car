@@ -13,7 +13,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
-import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -39,7 +38,6 @@ public class MainActivity extends Activity {
     private TidalService tidalService;
     private AudioManager audioManager;
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
-    private String sourceMode = "auto";
     private boolean pageLoaded = false;
     private boolean pendingPickTree = false;
 
@@ -83,7 +81,6 @@ public class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/web/index.html");
         handleIncomingOAuthIntent(getIntent());
 
-        MediaBridgeService.setUiListener(ext -> runOnUiThread(this::pushCombinedState));
         LocalPlaybackService.setUiListener(loc -> runOnUiThread(this::pushCombinedState));
         libraryManager.setScanListener(status -> runOnUiThread(() -> pushLibraryState(status)));
     }
@@ -92,13 +89,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemUi();
-        MediaBridgeService.triggerRefresh();
         pushCombinedState();
     }
 
     @Override
     protected void onDestroy() {
-        MediaBridgeService.setUiListener(null);
         LocalPlaybackService.setUiListener(null);
         libraryManager.setScanListener(null);
         bgExecutor.shutdownNow();
@@ -140,53 +135,16 @@ public class MainActivity extends Activity {
     }
 
     private JSONObject buildCombinedState() {
-        JSONObject ext = MediaBridgeService.getSnapshot(this);
         JSONObject loc = LocalPlaybackService.getSnapshot();
-
-        boolean extActive = ext.optBoolean("active", false);
         boolean locActive = loc.optBoolean("active", false);
-        boolean extPlaying = ext.optBoolean("isPlaying", false);
-        boolean locPlaying = loc.optBoolean("isPlaying", false);
-
-        String activeKind = "none";
-        JSONObject activeData = null;
-
-        if ("local".equals(sourceMode)) {
-            if (locActive) {
-                activeKind = "local";
-                activeData = loc;
-            }
-        } else if ("external".equals(sourceMode)) {
-            if (extActive) {
-                activeKind = "external";
-                activeData = ext;
-            }
-        } else {
-            if (locPlaying) {
-                activeKind = "local";
-                activeData = loc;
-            } else if (extPlaying) {
-                activeKind = "external";
-                activeData = ext;
-            } else if (locActive) {
-                activeKind = "local";
-                activeData = loc;
-            } else if (extActive) {
-                activeKind = "external";
-                activeData = ext;
-            }
-        }
 
         JSONObject root = new JSONObject();
         try {
-            root.put("mode", sourceMode);
-            root.put("hasNotificationPermission", ext.optBoolean("hasPermission", false));
-            root.put("activeKind", activeKind);
-            root.put("track", activeData != null ? activeData : JSONObject.NULL);
+            root.put("mode", "local");
+            root.put("activeKind", locActive ? "local" : "none");
+            root.put("track", locActive ? loc : JSONObject.NULL);
             root.put("volume", readVolumePct());
             root.put("pitch", LocalPlaybackService.getPitchFactor());
-            root.put("externalAvailable", extActive);
-            root.put("externalName", ext.optString("sourceName", ""));
         } catch (Exception ignored) {
         }
         return root;
@@ -438,7 +396,6 @@ public class MainActivity extends Activity {
                 album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : "TIDAL");
                 album.put("artist", "TIDAL");
                 album.put("tracks", tracks);
-                sourceMode = "auto";
                 long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
                 runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, "", "TIDAL"));
             } catch (Exception ignored) {
@@ -452,46 +409,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playPause() {
-            JSONObject st = buildCombinedState();
-            String kind = st.optString("activeKind");
-            if ("local".equals(kind)) {
-                LocalPlaybackService.control("playPause", 0);
-            } else if ("external".equals(kind)) {
-                MediaBridgeService.sendCommand("playPause", 0);
-            }
+            LocalPlaybackService.control("playPause", 0);
         }
 
         @JavascriptInterface
         public void next() {
-            JSONObject st = buildCombinedState();
-            String kind = st.optString("activeKind");
-            if ("local".equals(kind)) {
-                LocalPlaybackService.control("next", 0);
-            } else if ("external".equals(kind)) {
-                MediaBridgeService.sendCommand("next", 0);
-            }
+            LocalPlaybackService.control("next", 0);
         }
 
         @JavascriptInterface
         public void prev() {
-            JSONObject st = buildCombinedState();
-            String kind = st.optString("activeKind");
-            if ("local".equals(kind)) {
-                LocalPlaybackService.control("prev", 0);
-            } else if ("external".equals(kind)) {
-                MediaBridgeService.sendCommand("prev", 0);
-            }
+            LocalPlaybackService.control("prev", 0);
         }
 
         @JavascriptInterface
         public void seek(double seconds) {
-            JSONObject st = buildCombinedState();
-            String kind = st.optString("activeKind");
-            if ("local".equals(kind)) {
-                LocalPlaybackService.control("seek", seconds);
-            } else if ("external".equals(kind)) {
-                MediaBridgeService.sendCommand("seek", seconds);
-            }
+            LocalPlaybackService.control("seek", seconds);
         }
 
         @JavascriptInterface
@@ -502,16 +435,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setVolume(int pct) {
             runOnUiThread(() -> writeVolumePct(pct));
-        }
-
-        @JavascriptInterface
-        public void openNotificationSettings() {
-            runOnUiThread(() -> {
-                try {
-                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                } catch (Exception ignored) {
-                }
-            });
         }
 
         @JavascriptInterface
@@ -538,7 +461,6 @@ public class MainActivity extends Activity {
         public void playLocalAlbumAt(String albumId, int trackIndex, double seekSeconds) {
             JSONObject album = libraryManager.findAlbum(albumId);
             if (album == null) return;
-            sourceMode = "auto";
             String cover = libraryManager.getCoverDataUrl(albumId);
             long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
             runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, trackIndex, seekMs, cover, "Local SD"));
@@ -548,7 +470,6 @@ public class MainActivity extends Activity {
         public void playNextAlbum(String currentAlbumId) {
             JSONObject nextAlb = libraryManager.findNextAlbum(currentAlbumId);
             if (nextAlb == null) return;
-            sourceMode = "auto";
             String nextId = nextAlb.optString("id");
             String cover = libraryManager.getCoverDataUrl(nextId);
             runOnUiThread(() -> LocalPlaybackService.playAlbum(MainActivity.this, nextAlb, 0, cover, "Local SD"));
@@ -605,43 +526,6 @@ public class MainActivity extends Activity {
                     }
                 });
             });
-        }
-
-        @JavascriptInterface
-        public void switchToExternal() {
-            sourceMode = "external";
-            LocalPlaybackService.control("stop", 0);
-            runOnUiThread(() -> pushCombinedState());
-        }
-
-        @JavascriptInterface
-        public void setSourceMode(String mode) {
-            if ("auto".equals(mode) || "external".equals(mode) || "local".equals(mode)) {
-                sourceMode = mode;
-                runOnUiThread(() -> pushCombinedState());
-            }
-        }
-
-        @JavascriptInterface
-        public boolean launchPlayerApp(String which) {
-            String[] candidates;
-            if ("opentune".equals(which)) {
-                candidates = new String[]{"io.github.yyan115.opentune", "io.github.yyan115.opentune.debug"};
-            } else if ("spotify".equals(which)) {
-                candidates = new String[]{"com.spotify.music"};
-            } else {
-                candidates = new String[]{"com.aspiro.tidal", "io.github.yyan115.opentune", "io.github.yyan115.opentune.debug"};
-            }
-            PackageManager pm = getPackageManager();
-            for (String pkg : candidates) {
-                Intent launch = pm.getLaunchIntentForPackage(pkg);
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(launch);
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }
