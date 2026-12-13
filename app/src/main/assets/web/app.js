@@ -19,8 +19,14 @@
     platterWell: document.querySelector(".platter-well"),
     platterFlipWrap: document.getElementById("platterFlipWrap"),
     slipmatLayer: document.getElementById("slipmatLayer"),
+    slipmatCurveSvg: document.getElementById("slipmatCurveSvg"),
+    slipmatCurveText: document.getElementById("slipmatCurveText"),
     slipmatTextView: document.getElementById("slipmatTextView"),
     slipmatTextInput: document.getElementById("slipmatTextInput"),
+    btnSlipmatCurve: document.getElementById("btnSlipmatCurve"),
+    btnSlipmatSpin: document.getElementById("btnSlipmatSpin"),
+    btnPureToStudio: document.getElementById("btnPureToStudio"),
+    turntableStage: document.querySelector(".turntable-stage"),
     lyricsFloatingDisc: document.getElementById("lyricsFloatingDisc"),
     lyricsRpmText: document.getElementById("lyricsRpmText"),
     lyricsAlbumSub: document.getElementById("lyricsAlbumSub"),
@@ -117,6 +123,8 @@
   let autoNextAlbum = localStorage.getItem("spindeck_autonext") !== "0";
   let ambientOnExternal = localStorage.getItem("spindeck_amb_ext") === "1";
   let librarySort = localStorage.getItem("spindeck_shelf_sort") || "az";
+  let slipmatCurved = localStorage.getItem("spindeck_slipmat_curve") !== "flat";
+  let slipmatSpin = localStorage.getItem("spindeck_slipmat_spin") !== "static";
   let discAngle = 0;
   let spinVelocity = 0;
   let lastSpinTick = performance.now();
@@ -152,6 +160,8 @@
       loadTidalTab(tidalTab);
     } else if (tabName === "library") {
       renderLibrary();
+    } else if (tabName === "player") {
+      requestAnimationFrame(fitStageLayout);
     }
   }
   document.querySelectorAll(".rail-btn[data-tab]").forEach((btn) => {
@@ -184,6 +194,7 @@
       document.body.classList.remove("controls-dimmed");
       clearTimeout(dimTimer);
     }
+    requestAnimationFrame(fitStageLayout);
   }
   function bumpDimTimer() {
     document.body.classList.remove("controls-dimmed");
@@ -197,7 +208,11 @@
   document.getElementById("btnToggleFocus").addEventListener("click", () => setFocusMode(true));
   document.getElementById("btnExitFocus").addEventListener("click", () => setFocusMode(false));
   document.getElementById("plinth").addEventListener("dblclick", () => {
-    setFocusMode(!document.body.classList.contains("focus-mode"));
+    if (document.body.getAttribute("data-layout") === "pure") {
+      setLayout("studio");
+    } else {
+      setFocusMode(!document.body.classList.contains("focus-mode"));
+    }
   });
   ["pointerdown", "touchstart", "click"].forEach((ev) => {
     document.addEventListener(ev, bumpDimTimer, { passive: true });
@@ -265,26 +280,56 @@
       b.classList.toggle("active", b.dataset.setChassis === chassis);
     });
   }
+  function fitStageLayout() {
+    const layout = document.body.getAttribute("data-layout") || "studio";
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    let scale = 1.0;
+
+    if (layout === "pure") {
+      scale = Math.min(1.85, (vw - 24) / 640, (vh - 20) / 484);
+    } else if (els.turntableStage && els.turntableStage.clientWidth > 100 && els.turntableStage.clientHeight > 100) {
+      const maxCap = layout === "center" ? 1.15 : 1.0;
+      scale = Math.min(maxCap, (els.turntableStage.clientWidth - 10) / 640, (els.turntableStage.clientHeight - 10) / 484);
+    } else {
+      scale = Math.min(1.0, (vw - 320) / 640, (vh - 96) / 484);
+    }
+    scale = Math.max(0.52, scale);
+    document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
+  }
+  window.addEventListener("resize", fitStageLayout);
+
   function setLayout(layout) {
     document.body.setAttribute("data-layout", layout);
     localStorage.setItem("spindeck_layout", layout);
     document.querySelectorAll("[data-set-layout]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setLayout === layout);
     });
-    els.btnDockLayout.classList.toggle("active", layout === "center");
-    els.btnDockLayout.textContent = layout === "center" ? "Estúdio" : "Centro HD";
-    if (layout === "center") setDeckLyrics(false);
+    if (layout === "studio") {
+      els.btnDockLayout.classList.remove("active");
+      els.btnDockLayout.textContent = "Centro HD";
+    } else if (layout === "center") {
+      els.btnDockLayout.classList.add("active");
+      els.btnDockLayout.textContent = "Vitrola Pura";
+      setDeckLyrics(false);
+    } else {
+      els.btnDockLayout.classList.add("active");
+      els.btnDockLayout.textContent = "Estúdio";
+      setDeckLyrics(false);
+    }
+    if (layout === "pure") openTab("player");
+    requestAnimationFrame(fitStageLayout);
   }
 
   els.btnDockLayout.addEventListener("click", () => {
     const cur = document.body.getAttribute("data-layout");
-    setLayout(cur === "center" ? "studio" : "center");
+    const next = cur === "studio" ? "center" : (cur === "center" ? "pure" : "studio");
+    setLayout(next);
     openTab("player");
   });
-  document.getElementById("btnChassisZoom").addEventListener("click", () => {
-    const cur = document.body.getAttribute("data-layout");
-    setLayout(cur === "center" ? "studio" : "center");
-  });
+  if (els.btnPureToStudio) {
+    els.btnPureToStudio.addEventListener("click", () => setLayout("studio"));
+  }
 
   // Procedural Vinyl Texture Renderer
   function mulberry32(seed) {
@@ -517,10 +562,37 @@
       ctx.strokeStyle = "rgba(205, 255, 238, 0.42)";
       ctx.lineWidth = 3.5;
       ctx.stroke();
+    } else if (vinyl === "clear-amber") {
+      fillBase("rgba(235, 152, 42, 0.38)", "rgba(130, 62, 6, 0.32)");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,212,118,0.3)", "rgba(110,45,4,0.25)"], 32);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 224, 155, 0.42)";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    } else if (vinyl === "marble-emerald") {
+      fillBase("#13422f", "#061b12");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#3ea374", "#04120c", "#6cd49e", "#1d6b4a", "#0d3323"], 74);
+    } else if (vinyl === "marble-oxblood") {
+      fillBase("#5c101b", "#1f0307");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#c93b4d", "#140204", "#eb7a84", "#7a1624"], 74);
+    } else if (vinyl === "marble-midnight") {
+      fillBase("#143366", "#050d1e");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#4f8de3", "#040914", "#8cc2ff", "#1e4b8f"], 74);
+    } else if (vinyl === "marble-smoke") {
+      fillBase("#2e3138", "#111216");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#8f96a3", "#090a0c", "#c6ccd6", "#4b505c"], 76);
+    } else if (vinyl === "marble-amber") {
+      fillBase("#9c4f0e", "#361602");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#f5b642", "#210b01", "#ffe08a", "#c46b18"], 74);
+    } else if (vinyl === "marble-adaptive") {
+      const [c1, c2, c3] = adaptivePalette;
+      fillBase(c1, c2);
+      drawMarbleSwirls(ctx, cx, cy, R, rand, [c3, c1, c2, "rgba(255,255,255,0.34)", "rgba(0,0,0,0.42)"], 78);
     }
 
     // Fine concentric microgrooves baked once into canvas (keeps runtime rotation at smooth 60fps!)
-    const isClearPressing = vinyl === "clear" || vinyl === "clear-splatter" || vinyl === "clear-purple" || vinyl === "coke-clear";
+    const isClearPressing = vinyl === "clear" || vinyl === "clear-splatter" || vinyl === "clear-purple" || vinyl === "coke-clear" || vinyl === "clear-amber";
     const grooveCount = 104;
     for (let g = 0; g < grooveCount; g++) {
       const gr = R * (0.37 + (g / grooveCount) * 0.57);
@@ -560,12 +632,25 @@
     drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideCount);
   }
 
+  function setVinylCategory(cat) {
+    document.querySelectorAll("[data-vinyl-cat]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.vinylCat === cat);
+    });
+    document.querySelectorAll("#vinylSwatchGrid .swatch-btn").forEach((b) => {
+      b.classList.toggle("hidden-cat", b.dataset.cat !== cat);
+    });
+  }
+
   function setVinyl(vinyl) {
     document.body.setAttribute("data-vinyl", vinyl);
     localStorage.setItem("spindeck_vinyl", vinyl);
+    let activeCat = "classics";
     document.querySelectorAll("[data-set-vinyl]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.setVinyl === vinyl);
+      const match = b.dataset.setVinyl === vinyl;
+      b.classList.toggle("active", match);
+      if (match && b.dataset.cat) activeCat = b.dataset.cat;
     });
+    setVinylCategory(activeCat);
     renderVinylTexture(vinyl);
   }
 
@@ -579,8 +664,28 @@
 
   function setSlipmatText(txt) {
     const clean = (txt || "").slice(0, 32);
+    const display = clean || "SPINDECK HI-FI";
     localStorage.setItem("spindeck_slipmat_text", clean);
-    if (els.slipmatTextView) els.slipmatTextView.textContent = clean || "SPINDECK HI-FI";
+    if (els.slipmatTextView) els.slipmatTextView.textContent = display;
+    if (els.slipmatCurveText) els.slipmatCurveText.textContent = display;
+  }
+
+  function applySlipmatStyle() {
+    localStorage.setItem("spindeck_slipmat_curve", slipmatCurved ? "curved" : "flat");
+    localStorage.setItem("spindeck_slipmat_spin", slipmatSpin ? "spin" : "static");
+    if (els.slipmatCurveSvg) els.slipmatCurveSvg.classList.toggle("hidden", !slipmatCurved);
+    if (els.slipmatTextView) els.slipmatTextView.classList.toggle("hidden", slipmatCurved);
+    if (els.btnSlipmatCurve) {
+      els.btnSlipmatCurve.textContent = slipmatCurved ? "Curvado" : "Reto";
+      els.btnSlipmatCurve.classList.toggle("active", slipmatCurved);
+    }
+    if (els.btnSlipmatSpin) {
+      els.btnSlipmatSpin.textContent = slipmatSpin ? "Girando" : "Parado";
+      els.btnSlipmatSpin.classList.toggle("active", slipmatSpin);
+    }
+    if (!slipmatSpin && els.slipmatLayer) {
+      els.slipmatLayer.style.transform = "";
+    }
   }
 
   setRoom(localStorage.getItem("spindeck_room") || "warm-studio");
@@ -594,7 +699,22 @@
     els.slipmatTextInput.addEventListener("input", () => setSlipmatText(els.slipmatTextInput.value));
   }
   setSlipmatText(savedSlipText);
+  applySlipmatStyle();
 
+  if (els.btnSlipmatCurve) {
+    els.btnSlipmatCurve.addEventListener("click", () => {
+      slipmatCurved = !slipmatCurved;
+      applySlipmatStyle();
+    });
+  }
+  if (els.btnSlipmatSpin) {
+    els.btnSlipmatSpin.addEventListener("click", () => {
+      slipmatSpin = !slipmatSpin;
+      applySlipmatStyle();
+    });
+  }
+
+  document.querySelectorAll("[data-vinyl-cat]").forEach((b) => b.addEventListener("click", () => setVinylCategory(b.dataset.vinylCat)));
   document.querySelectorAll("[data-set-room]").forEach((b) => b.addEventListener("click", () => setRoom(b.dataset.setRoom)));
   document.querySelectorAll("[data-set-chassis]").forEach((b) => b.addEventListener("click", () => setChassis(b.dataset.setChassis)));
   document.querySelectorAll("[data-set-layout]").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.setLayout)));
@@ -616,6 +736,9 @@
         const t = "translate3d(0,0,0) rotate(" + discAngle.toFixed(2) + "deg)";
         if (els.vinylDisc && els.vinylDisc.offsetParent !== null) {
           els.vinylDisc.style.transform = t;
+          if (slipmatSpin && els.slipmatLayer) {
+            els.slipmatLayer.style.transform = t;
+          }
         }
         if (els.lyricsFloatingDisc && els.lyricsFloatingDisc.offsetParent !== null) {
           els.lyricsFloatingDisc.style.transform = t;
@@ -1849,7 +1972,9 @@
   }
 
   window.__onSpinDeckBack = function () {
-    if (document.body.classList.contains("focus-mode")) {
+    if (document.body.getAttribute("data-layout") === "pure") {
+      setLayout("studio");
+    } else if (document.body.classList.contains("focus-mode")) {
       setFocusMode(false);
     } else if (!document.getElementById("tab-player").classList.contains("active")) {
       openTab("player");

@@ -138,7 +138,7 @@
 
             <div class="chassis-tl">
               <span class="power-led" id="powerLed"></span>
-              <button id="btnChassisZoom" class="chassis-chip" title="Vitrola Gigante no Centro">ZOOM</button>
+              <button id="btnFlipSide" class="hw-btn side" title="Virar disco (Lado A / B)">SIDE A</button>
             </div>
 
             <div id="needleHud" class="needle-hud hidden">Arraste a agulha</div>
@@ -150,7 +150,15 @@
                 <div class="platter-rim">
                   <div id="slipmatLayer" class="slipmat-layer" data-slipmat="charcoal">
                     <div class="slipmat-ring"></div>
-                    <span id="slipmatTextView" class="slipmat-text">SPINDECK HI-FI</span>
+                    <svg id="slipmatCurveSvg" class="slipmat-curve-svg" viewBox="0 0 400 400">
+                      <defs>
+                        <path id="slipmatBottomArc" d="M 64 200 A 136 136 0 0 0 336 200" />
+                      </defs>
+                      <text class="slipmat-svg-text">
+                        <textPath id="slipmatCurveText" href="#slipmatBottomArc" startOffset="50%" text-anchor="middle">SPINDECK HI-FI</textPath>
+                      </text>
+                    </svg>
+                    <span id="slipmatTextView" class="slipmat-text hidden">SPINDECK HI-FI</span>
                   </div>
                   <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
                     <canvas id="vinylCanvas" class="vinyl-canvas" width="640" height="640"></canvas>
@@ -220,8 +228,9 @@
               <button id="btnPlinthPower" class="hw-btn big">START<br/>STOP</button>
               <button id="btnSpeed33" class="hw-btn speed active">33</button>
               <button id="btnSpeed45" class="hw-btn speed">45</button>
-              <button id="btnFlipSide" class="hw-btn side" title="Virar disco (Lado A / B)">SIDE A</button>
             </div>
+
+            <button id="btnPureToStudio" class="pure-exit-chip" title="Voltar ao Estúdio HD">Estúdio</button>
 
             <div class="chassis-brand-l">SPINDECK STUDIO</div>
             <div class="chassis-brand-r" id="chassisLabel">GRAPHITE</div>
@@ -315,9 +324,10 @@
         <div class="style-columns">
           <div class="style-card">
             <h3>Modo de Exibição</h3>
-            <div class="chip-grid">
-              <button class="chip-btn active" data-set-layout="studio">Estúdio HD (Capa + Vitrola)</button>
-              <button class="chip-btn" data-set-layout="center">Vitrola Gigante no Centro</button>
+            <div class="chip-grid three-col">
+              <button class="chip-btn active" data-set-layout="studio">Estúdio HD</button>
+              <button class="chip-btn" data-set-layout="center">Centro HD</button>
+              <button class="chip-btn" data-set-layout="pure">Vitrola Pura</button>
             </div>
 
             <h3>Chassi da Vitrola</h3>
@@ -331,23 +341,39 @@
             </div>
 
             <h3>Cor / Edição do Vinil</h3>
-            <div class="swatch-grid">
-              <button class="swatch-btn" data-set-vinyl="black"><span class="sw sw-black"></span>Clássico</button>
-              <button class="swatch-btn" data-set-vinyl="oxblood"><span class="sw sw-oxblood"></span>Oxblood</button>
-              <button class="swatch-btn" data-set-vinyl="midnight"><span class="sw sw-midnight"></span>Midnight</button>
-              <button class="swatch-btn active" data-set-vinyl="emerald"><span class="sw sw-emerald"></span>Esmeralda</button>
-              <button class="swatch-btn" data-set-vinyl="amber"><span class="sw sw-amber"></span>Âmbar</button>
-              <button class="swatch-btn" data-set-vinyl="cream"><span class="sw sw-cream"></span>Creme</button>
-              <button class="swatch-btn" data-set-vinyl="splatter"><span class="sw sw-splatter"></span>Creme Splatter</button>
-              <button class="swatch-btn" data-set-vinyl="nebula"><span class="sw sw-nebula"></span>Nebula</button>
-              <button class="swatch-btn" data-set-vinyl="split"><span class="sw sw-split"></span>Half Split</button>
-              <button class="swatch-btn" data-set-vinyl="tricolor"><span class="sw sw-tricolor"></span>Pinwheel</button>
-              <button class="swatch-btn" data-set-vinyl="cornetto"><span class="sw sw-cornetto"></span>Starburst</button>
-              <button class="swatch-btn" data-set-vinyl="adaptive"><span class="sw sw-adaptive"></span>Auto Capa</button>
-              <button class="swatch-btn" data-set-vinyl="clear"><span class="sw sw-clear"></span>Cristal</button>
-              <button class="swatch-btn" data-set-vinyl="clear-splatter"><span class="sw sw-clear-splatter"></span>Cristal Splatter</button>
-              <button class="swatch-btn" data-set-vinyl="clear-purple"><span class="sw sw-clear-purple"></span>Roxo Transp.</button>
-              <button class="swatch-btn" data-set-vinyl="coke-clear"><span class="sw sw-coke-clear"></span>Coke Glass</button>
+            <div class="vinyl-cat-tabs">
+              <button class="cat-tab-btn active" data-vinyl-cat="classics">Clássicas</button>
+              <button class="cat-tab-btn" data-vinyl-cat="mixed">Misturadas</button>
+              <button class="cat-tab-btn" data-vinyl-cat="marbled">Marmorizadas</button>
+              <button class="cat-tab-btn" data-vinyl-cat="clear">Transparentes</button>
+            </div>
+            <div id="vinylSwatchGrid" class="swatch-grid">
+              <button class="swatch-btn" data-cat="classics" data-set-vinyl="black"><span class="sw sw-black"></span>Clássico</button>
+              <button class="swatch-btn" data-cat="classics" data-set-vinyl="oxblood"><span class="sw sw-oxblood"></span>Oxblood</button>
+              <button class="swatch-btn" data-cat="classics" data-set-vinyl="midnight"><span class="sw sw-midnight"></span>Midnight</button>
+              <button class="swatch-btn active" data-cat="classics" data-set-vinyl="emerald"><span class="sw sw-emerald"></span>Esmeralda</button>
+              <button class="swatch-btn" data-cat="classics" data-set-vinyl="amber"><span class="sw sw-amber"></span>Âmbar</button>
+              <button class="swatch-btn" data-cat="classics" data-set-vinyl="cream"><span class="sw sw-cream"></span>Creme</button>
+
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="splatter"><span class="sw sw-splatter"></span>Creme Splatter</button>
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="nebula"><span class="sw sw-nebula"></span>Nebula</button>
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="split"><span class="sw sw-split"></span>Half Split</button>
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="tricolor"><span class="sw sw-tricolor"></span>Pinwheel</button>
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="cornetto"><span class="sw sw-cornetto"></span>Starburst</button>
+              <button class="swatch-btn" data-cat="mixed" data-set-vinyl="adaptive"><span class="sw sw-adaptive"></span>Auto Capa</button>
+
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-emerald"><span class="sw sw-marble-emerald"></span>Verde Mármore</button>
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-oxblood"><span class="sw sw-marble-oxblood"></span>Vinho Mármore</button>
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-midnight"><span class="sw sw-marble-midnight"></span>Safira Mármore</button>
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-smoke"><span class="sw sw-marble-smoke"></span>Fumaça</button>
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-amber"><span class="sw sw-marble-amber"></span>Mel Mármore</button>
+              <button class="swatch-btn" data-cat="marbled" data-set-vinyl="marble-adaptive"><span class="sw sw-adaptive"></span>Mármore Capa</button>
+
+              <button class="swatch-btn" data-cat="clear" data-set-vinyl="clear"><span class="sw sw-clear"></span>Cristal</button>
+              <button class="swatch-btn" data-cat="clear" data-set-vinyl="clear-splatter"><span class="sw sw-clear-splatter"></span>Cristal Splatter</button>
+              <button class="swatch-btn" data-cat="clear" data-set-vinyl="clear-purple"><span class="sw sw-clear-purple"></span>Roxo Transp.</button>
+              <button class="swatch-btn" data-cat="clear" data-set-vinyl="coke-clear"><span class="sw sw-coke-clear"></span>Coke Glass</button>
+              <button class="swatch-btn" data-cat="clear" data-set-vinyl="clear-amber"><span class="sw sw-clear-amber"></span>Âmbar Transp.</button>
             </div>
 
             <h3>Feltro (Slipmat) & Texto</h3>
@@ -358,7 +384,11 @@
                 <button class="chip-btn" data-set-slipmat="cork">Cortiça</button>
                 <button class="chip-btn" data-set-slipmat="burgundy">Veludo Vinho</button>
               </div>
-              <input id="slipmatTextInput" class="search-input slipmat-input" type="text" maxlength="32" placeholder="Texto no feltro (ex: SPINDECK HI-FI)" />
+              <div class="slipmat-text-row">
+                <input id="slipmatTextInput" class="search-input slipmat-input" type="text" maxlength="32" placeholder="Texto no feltro..." />
+                <button id="btnSlipmatCurve" class="chip-btn active" title="Alternar Reto / Curvado">Curvado</button>
+                <button id="btnSlipmatSpin" class="chip-btn active" title="Girar texto junto com o feltro">Girando</button>
+              </div>
             </div>
           </div>
 
