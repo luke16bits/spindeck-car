@@ -308,7 +308,11 @@ public class TidalService {
     }
 
     public String resolveStreamUrl(String trackId) throws Exception {
-        String[] qualities = new String[]{"LOSSLESS", "HIGH"};
+        String lastDetail = "";
+        Map<String, String> dashXmlByQuality = new LinkedHashMap<>();
+
+        // 1) Try progressive BTS URLs first (direct HTTPS playback + fast seeking in MediaPlayer)
+        String[] qualities = new String[]{"LOSSLESS", "HIGH", "LOW"};
         for (String q : qualities) {
             try {
                 Map<String, String> p = new LinkedHashMap<>();
@@ -316,22 +320,94 @@ public class TidalService {
                 p.put("playbackmode", "STREAM");
                 p.put("assetpresentation", "FULL");
                 JSONObject res = apiGet("tracks/" + trackId + "/playbackinfopostpaywall", p);
+                String presentation = res.optString("assetPresentation", "FULL");
+                if (!"FULL".equalsIgnoreCase(presentation)) {
+                    lastDetail = "conta retornou apenas prévia (" + presentation + ")";
+                    continue;
+                }
                 String mime = res.optString("manifestMimeType");
-                if ("application/vnd.tidal.bts".equals(mime)) {
-                    String b64 = res.optString("manifest");
-                    String decoded = new String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                String b64 = res.optString("manifest");
+                if (b64 == null || b64.isEmpty()) {
+                    lastDetail = "manifesto vazio (" + q + ")";
+                    continue;
+                }
+                String decoded = new String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                if ("application/vnd.tidal.bts".equalsIgnoreCase(mime)) {
                     JSONObject m = new JSONObject(decoded);
-                    if (!"NONE".equalsIgnoreCase(m.optString("encryptionType", "NONE"))) continue;
+                    String enc = m.optString("encryptionType", "NONE");
+                    if (!"NONE".equalsIgnoreCase(enc) || !m.optString("keyId", "").isEmpty()) {
+                        lastDetail = "stream criptografado (" + enc + ")";
+                        continue;
+                    }
                     JSONArray urls = m.optJSONArray("urls");
                     if (urls != null && urls.length() > 0) {
-                        String u = urls.optString(0);
+                        String u = normalizeHttps(urls.optString(0));
                         if (u != null && u.startsWith("https://")) return u;
                     }
+                } else if ("application/dash+xml".equalsIgnoreCase(mime)) {
+                    dashXmlByQuality.put(q, decoded);
+                } else {
+                    lastDetail = "formato não suportado (" + mime + ")";
                 }
+            } catch (Exception e) {
+                if (e.getMessage() != null && !e.getMessage().isEmpty()) {
+                    lastDetail = e.getMessage();
+                }
+            }
+        }
+
+        // 2) If TIDAL returned MPEG-DASH XML (standard on mobile PKCE tokens), resolve via BaseURL or local fMP4 proxy
+        // Prefer HIGH AAC first for universal Android MediaPlayer fMP4 support, then LOSSLESS, then LOW
+        for (String q : new String[]{"HIGH", "LOSSLESS", "LOW"}) {
+            String mpdXml = dashXmlByQuality.get(q);
+            if (mpdXml == null) continue;
+            try {
+                return DashStreamProxy.resolveDashToPlayableUrl(mpdXml);
+            } catch (Exception e) {
+                if (e.getMessage() != null && !e.getMessage().isEmpty()) {
+                    lastDetail = e.getMessage();
+                }
+            }
+        }
+
+        // 3) Legacy/direct URL endpoints fallback (urlpostpaywall & streamUrl)
+        for (String q : new String[]{"HIGH", "LOSSLESS", "LOW"}) {
+            try {
+                Map<String, String> p = new LinkedHashMap<>();
+                p.put("audioquality", q);
+                p.put("urlusagemode", "STREAM");
+                p.put("assetpresentation", "FULL");
+                JSONObject res = apiGet("tracks/" + trackId + "/urlpostpaywall", p);
+                JSONArray urls = res.optJSONArray("urls");
+                if (urls != null && urls.length() > 0) {
+                    String u = normalizeHttps(urls.optString(0));
+                    if (u != null && u.startsWith("https://")) return u;
+                }
+            } catch (Exception e) {
+                if (lastDetail.isEmpty() && e.getMessage() != null) lastDetail = e.getMessage();
+            }
+        }
+        for (String q : new String[]{"HIGH", "LOW"}) {
+            try {
+                Map<String, String> p = new LinkedHashMap<>();
+                p.put("soundQuality", q);
+                JSONObject res = apiGet("tracks/" + trackId + "/streamUrl", p);
+                String u = normalizeHttps(res.optString("url"));
+                if (u != null && u.startsWith("https://")) return u;
             } catch (Exception ignored) {
             }
         }
-        throw new IllegalStateException("Não foi possível obter stream desta faixa no TIDAL.");
+
+        throw new IllegalStateException(lastDetail.isEmpty()
+                ? "Não foi possível obter stream desta faixa no TIDAL."
+                : ("TIDAL: " + lastDetail));
+    }
+
+    private static String normalizeHttps(String u) {
+        if (u != null && u.startsWith("http://")) {
+            return "https://" + u.substring("http://".length());
+        }
+        return u;
     }
 
     private JSONArray mapTrackItems(JSONArray items) {
@@ -421,12 +497,28 @@ public class TidalService {
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
         conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("User-Agent", "TIDAL_ANDROID/1048 okhttp/4.12.0");
         int code = conn.getResponseCode();
         String body = readStream(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
         if (code < 200 || code >= 300) {
-            throw new HttpStatusException(code, "TIDAL HTTP " + code);
+            String detail = extractTidalError(body);
+            throw new HttpStatusException(code, detail.isEmpty() ? ("TIDAL HTTP " + code) : ("TIDAL HTTP " + code + " - " + detail));
         }
         return body.isEmpty() ? new JSONObject() : new JSONObject(body);
+    }
+
+    private static String extractTidalError(String body) {
+        if (body == null || body.trim().isEmpty()) return "";
+        try {
+            JSONObject obj = new JSONObject(body);
+            String msg = obj.optString("userMessage", obj.optString("error_description", ""));
+            int sub = obj.optInt("subStatus", 0);
+            if (!msg.isEmpty() && sub > 0) return msg + " (sub " + sub + ")";
+            if (!msg.isEmpty()) return msg;
+            if (sub > 0) return "subStatus " + sub;
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     private static JSONObject postForm(String urlStr, Map<String, String> form) throws Exception {
