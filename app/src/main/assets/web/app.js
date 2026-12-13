@@ -8,19 +8,29 @@
     eqDots: document.getElementById("eqDots"),
     albumCountInline: document.getElementById("albumCountInline"),
     coverBlurBg: document.getElementById("coverBlurBg"),
+    roomPhotoBg: document.getElementById("roomPhotoBg"),
     dimmerOverlay: document.getElementById("dimmerOverlay"),
     dimmerBar: document.getElementById("dimmerBar"),
     ambientCanvas: document.getElementById("ambientCanvas"),
     colorSampler: document.getElementById("colorSampler"),
     vinylCanvas: document.getElementById("vinylCanvas"),
+    lyricsVinylCanvas: document.getElementById("lyricsVinylCanvas"),
     vinylDisc: document.getElementById("vinylDisc"),
+    platterFlipWrap: document.getElementById("platterFlipWrap"),
+    lyricsFloatingDisc: document.getElementById("lyricsFloatingDisc"),
+    lyricsRpmText: document.getElementById("lyricsRpmText"),
+    lyricsAlbumSub: document.getElementById("lyricsAlbumSub"),
     tonearm: document.getElementById("tonearm"),
+    tonearmGrab: document.getElementById("tonearmGrab"),
+    needleHud: document.getElementById("needleHud"),
+    deckToast: document.getElementById("deckToast"),
     strobeDot: document.getElementById("strobeDot"),
     powerLed: document.getElementById("powerLed"),
     chassisLabel: document.getElementById("chassisLabel"),
     labelArt: document.getElementById("labelArt"),
     labelFallback: document.getElementById("labelFallback"),
     labelRpmText: document.getElementById("labelRpmText"),
+    labelSideBadge: document.getElementById("labelSideBadge"),
     sleeveTopBlock: document.getElementById("sleeveTopBlock"),
     sleeveArt: document.getElementById("sleeveArt"),
     sleevePlaceholder: document.getElementById("sleevePlaceholder"),
@@ -35,6 +45,10 @@
     trackAlbum: document.getElementById("trackAlbum"),
     trackCounterRow: document.getElementById("trackCounterRow"),
     trackCounterText: document.getElementById("trackCounterText"),
+    trackSidePill: document.getElementById("trackSidePill"),
+    btnSleeveFlip: document.getElementById("btnSleeveFlip"),
+    btnFlipSide: document.getElementById("btnFlipSide"),
+    btnNextAlbumShelf: document.getElementById("btnNextAlbumShelf"),
     counterFill: document.getElementById("counterFill"),
     errorBanner: document.getElementById("errorBanner"),
     permWarning: document.getElementById("permWarning"),
@@ -65,6 +79,7 @@
     valRain: document.getElementById("valRain"),
     valFire: document.getElementById("valFire"),
     chkAutoHide: document.getElementById("chkAutoHide"),
+    chkAutoNextAlbum: document.getElementById("chkAutoNextAlbum"),
     chkAmbientExternal: document.getElementById("chkAmbientExternal"),
     tidalLoginBox: document.getElementById("tidalLoginBox"),
     tidalBrowseBox: document.getElementById("tidalBrowseBox"),
@@ -95,11 +110,19 @@
   if (!Number.isFinite(pitchSpeed) || pitchSpeed < 0.9 || pitchSpeed > 1.1) pitchSpeed = 1.0;
 
   let autoHide = localStorage.getItem("spindeck_autohide") !== "0";
+  let autoNextAlbum = localStorage.getItem("spindeck_autonext") !== "0";
   let ambientOnExternal = localStorage.getItem("spindeck_amb_ext") === "1";
+  let librarySort = localStorage.getItem("spindeck_shelf_sort") || "az";
   let dimTimer = null;
+  let toastTimer = null;
   let rainDrops = [];
   let canvasRaf = null;
   let adaptivePalette = ["#2b8058", "#0b2e1e", "#e5a352"];
+  let currentSideCount = 1;
+  let lastPlayedMeta = { albumId: "", side: "A" };
+  let isFlippingNow = false;
+  let needleDragging = false;
+  let pendingNeedleTarget = null;
 
   let mix = {
     crackle: Number(localStorage.getItem("spindeck_mix_crackle") ?? 20),
@@ -175,6 +198,16 @@
     bumpDimTimer();
   });
 
+  if (els.chkAutoNextAlbum) {
+    els.chkAutoNextAlbum.checked = autoNextAlbum;
+    if (bridge && bridge.setAutoAdvanceAlbum) bridge.setAutoAdvanceAlbum(autoNextAlbum);
+    els.chkAutoNextAlbum.addEventListener("change", () => {
+      autoNextAlbum = els.chkAutoNextAlbum.checked;
+      localStorage.setItem("spindeck_autonext", autoNextAlbum ? "1" : "0");
+      if (bridge && bridge.setAutoAdvanceAlbum) bridge.setAutoAdvanceAlbum(autoNextAlbum);
+    });
+  }
+
   // Dimmer
   const savedDim = Number(localStorage.getItem("spindeck_dimmer") ?? 10);
   els.dimmerBar.value = savedDim;
@@ -186,12 +219,30 @@
   });
 
   // Room, Chassis, Layout
+  const ROOM_PHOTOS = {
+    "warm-studio": "rooms/warm-studio.webp",
+    "jazz-bar": "rooms/jazz-bar.webp",
+    "midnight": "rooms/midnight.webp",
+    "rainy": "rooms/rainy.webp",
+    "fireplace": "rooms/fireplace.webp",
+    "rooftop": "rooms/rooftop.webp"
+  };
+
   function setRoom(room) {
     document.body.setAttribute("data-room", room);
     localStorage.setItem("spindeck_room", room);
     document.querySelectorAll("[data-set-room]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setRoom === room);
     });
+    if (els.roomPhotoBg) {
+      const photo = ROOM_PHOTOS[room];
+      if (photo) {
+        els.roomPhotoBg.style.backgroundImage = `url("${photo}")`;
+        els.roomPhotoBg.classList.add("has-photo");
+      } else {
+        els.roomPhotoBg.classList.remove("has-photo");
+      }
+    }
     updateAmbientCanvasState();
   }
   function setChassis(chassis) {
@@ -342,8 +393,7 @@
     ctx.restore();
   }
 
-  function renderVinylTexture(vinyl) {
-    const canvas = els.vinylCanvas;
+  function drawVinylToCanvas(canvas, vinyl, sideTrackCount) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const size = canvas.width;
@@ -423,7 +473,31 @@
       drawSplatterStreaks(ctx, cx, cy, R, rand, [c3, c1, "rgba(255,255,255,0.45)", c2], 64);
     }
 
+    // Physical track lead-out bands matching songs on the active side
+    const bands = Math.max(1, Math.min(16, sideTrackCount || 1));
+    if (bands > 1) {
+      for (let k = 1; k < bands; k++) {
+        const ringR = R * (0.91 - (k / bands) * 0.49);
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.42)";
+        ctx.lineWidth = Math.max(2, size * 0.0055);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR - size * 0.003, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
+  }
+
+  function renderVinylTexture(vinyl) {
+    drawVinylToCanvas(els.vinylCanvas, vinyl, currentSideCount);
+    drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideCount);
   }
 
   function setVinyl(vinyl) {
@@ -435,7 +509,7 @@
     renderVinylTexture(vinyl);
   }
 
-  setRoom(localStorage.getItem("spindeck_room") || "quiet-room");
+  setRoom(localStorage.getItem("spindeck_room") || "warm-studio");
   setChassis(localStorage.getItem("spindeck_chassis") || "graphite");
   setLayout(localStorage.getItem("spindeck_layout") || "studio");
   setVinyl(localStorage.getItem("spindeck_vinyl") || "emerald");
@@ -448,13 +522,17 @@
   // RPM & Working Pitch Fader (±10%)
   function syncDiscSpeed() {
     const baseSec = rpm45 ? 1.33 : 1.8;
-    els.vinylDisc.style.animationDuration = (baseSec / pitchSpeed).toFixed(3) + "s";
+    const dur = (baseSec / pitchSpeed).toFixed(3) + "s";
+    els.vinylDisc.style.animationDuration = dur;
+    if (els.lyricsFloatingDisc) els.lyricsFloatingDisc.style.animationDuration = dur;
   }
 
   function applyRpm() {
     els.btnSpeed33.classList.toggle("active", !rpm45);
     els.btnSpeed45.classList.toggle("active", rpm45);
-    els.labelRpmText.textContent = rpm45 ? "45" : "33⅓";
+    const rpmTxt = rpm45 ? "45" : "33⅓";
+    els.labelRpmText.textContent = rpmTxt;
+    if (els.lyricsRpmText) els.lyricsRpmText.textContent = rpmTxt;
     localStorage.setItem("spindeck_rpm", rpm45 ? "45" : "33");
     syncDiscSpeed();
   }
@@ -973,6 +1051,227 @@
     return m + ":" + (r < 10 ? "0" : "") + r;
   }
 
+  function showDeckToast(msg) {
+    if (!els.deckToast || !msg) return;
+    els.deckToast.textContent = msg;
+    els.deckToast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.deckToast.classList.add("hidden");
+    }, 2600);
+  }
+
+  function getSideMeta(tracks, trackIndex) {
+    const total = Array.isArray(tracks) ? tracks.length : 0;
+    if (total <= 1) {
+      return { side: "A", sideStart: 0, sideCount: total, sideIndex: 0, split: total, canFlip: false };
+    }
+    const split = Math.ceil(total / 2);
+    const idx = Math.max(0, Math.min(total - 1, trackIndex || 0));
+    const isB = idx >= split;
+    return {
+      side: isB ? "B" : "A",
+      sideStart: isB ? split : 0,
+      sideCount: isB ? total - split : split,
+      sideIndex: isB ? idx - split : idx,
+      split,
+      canFlip: true
+    };
+  }
+
+  function animateFlipVisual(nextSideLabel, redrawCount) {
+    if (!els.platterFlipWrap || isFlippingNow) return;
+    isFlippingNow = true;
+    els.tonearm.style.transform = "";
+    els.tonearm.classList.remove("engaged");
+    els.tonearm.classList.add("resting");
+    els.platterFlipWrap.classList.remove("flipping");
+    void els.platterFlipWrap.offsetWidth;
+    els.platterFlipWrap.classList.add("flipping");
+    showDeckToast("Virando vinil · Lado " + nextSideLabel);
+    setTimeout(() => {
+      if (typeof redrawCount === "number" && redrawCount > 0) {
+        currentSideCount = redrawCount;
+        renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
+      }
+      if (els.labelSideBadge) els.labelSideBadge.textContent = "SIDE " + nextSideLabel;
+    }, 350);
+    setTimeout(() => {
+      els.platterFlipWrap.classList.remove("flipping");
+      isFlippingNow = false;
+      if (currentState) applyState(currentState);
+    }, 760);
+  }
+
+  function flipVinylSide() {
+    const track = currentState && currentState.track ? currentState.track : null;
+    if (!track || !Array.isArray(track.tracks) || track.tracks.length < 2) return;
+    const meta = getSideMeta(track.tracks, track.trackIndex || 0);
+    const targetSide = meta.side === "A" ? "B" : "A";
+    const targetIdx = targetSide === "B" ? meta.split : 0;
+    const nextSideCount = targetSide === "B" ? (track.tracks.length - meta.split) : meta.split;
+    lastPlayedMeta = { albumId: track.albumId || "", side: targetSide };
+    animateFlipVisual(targetSide, nextSideCount);
+    setTimeout(() => {
+      if (!bridge) return;
+      const targetTrack = track.tracks[targetIdx];
+      if (targetTrack && targetTrack.tidalTrackId) {
+        bridge.playTidalQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "TIDAL");
+      } else if (track.albumId) {
+        bridge.playLocalAlbumAt(track.albumId, targetIdx, 0);
+      }
+    }, 360);
+  }
+
+  // Interactive Tonearm Dragging (drag needle across grooves to switch tracks or scrub)
+  function initTonearmDrag() {
+    const grab = els.tonearmGrab;
+    const plinth = document.getElementById("plinth");
+    if (!grab || !plinth) return;
+
+    const handleTonearmMove = (clientX, clientY) => {
+      const rect = plinth.getBoundingClientRect();
+      const scaleX = rect.width / 640;
+      const scaleY = rect.height / 484;
+      const lx = (clientX - rect.left) / Math.max(0.2, scaleX);
+      const ly = (clientY - rect.top) / Math.max(0.2, scaleY);
+      const vx = lx - 540;
+      const vy = ly - 76;
+      const ptrAngle = Math.atan2(vy, vx) * (180 / Math.PI);
+      const rotDeg = Math.max(-10, Math.min(47, ptrAngle - 99.83));
+      els.tonearm.style.transform = "rotate(" + rotDeg.toFixed(2) + "deg)";
+
+      const track = currentState && currentState.track ? currentState.track : null;
+      const tracks = track && Array.isArray(track.tracks) ? track.tracks : [];
+      if (rotDeg < 8) {
+        pendingNeedleTarget = { pause: true };
+        if (els.needleHud) {
+          els.needleHud.textContent = "Agulha levantada · solte para pausar";
+          els.needleHud.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const scrubFrac = Math.max(0, Math.min(0.996, (rotDeg - 12) / 34));
+      if (tracks.length > 0 && currentState && currentState.activeKind === "local") {
+        const meta = getSideMeta(tracks, track.trackIndex || 0);
+        const exact = scrubFrac * meta.sideCount;
+        const inSide = Math.min(meta.sideCount - 1, Math.max(0, Math.floor(exact)));
+        const trackFrac = exact - inSide;
+        const absIdx = meta.sideStart + inSide;
+        const target = tracks[absIdx] || track;
+        const dur = Number(target.duration) || (absIdx === track.trackIndex ? Number(track.duration) : 0) || 0;
+        const seekSec = dur > 0 ? trackFrac * dur : 0;
+        pendingNeedleTarget = { pause: false, trackIndex: absIdx, seekSec, tracks, track };
+        if (els.needleHud) {
+          const titleTxt = (target.title || target.fileName || "Faixa").slice(0, 26);
+          els.needleHud.textContent = `Side ${meta.side} · ${inSide + 1}/${meta.sideCount}: ${titleTxt}${dur > 0 ? " · " + formatTime(seekSec) : ""}`;
+          els.needleHud.classList.remove("hidden");
+        }
+      } else if (track) {
+        const dur = Number(track.duration) || 0;
+        const seekSec = dur * scrubFrac;
+        pendingNeedleTarget = { pause: false, singleTrack: true, seekSec };
+        if (els.needleHud) {
+          els.needleHud.textContent = dur > 0 ? `${formatTime(seekSec)} / ${formatTime(dur)}` : "Posicionar agulha";
+          els.needleHud.classList.remove("hidden");
+        }
+      }
+    };
+
+    grab.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      needleDragging = true;
+      pendingNeedleTarget = null;
+      els.tonearm.classList.add("dragging");
+      els.tonearm.classList.remove("resting", "engaged");
+      grab.setPointerCapture(e.pointerId);
+      handleTonearmMove(e.clientX, e.clientY);
+    });
+
+    grab.addEventListener("pointermove", (e) => {
+      if (!needleDragging) return;
+      e.stopPropagation();
+      handleTonearmMove(e.clientX, e.clientY);
+    });
+
+    const finishDrag = () => {
+      if (!needleDragging) return;
+      needleDragging = false;
+      els.tonearm.classList.remove("dragging");
+      if (els.needleHud) els.needleHud.classList.add("hidden");
+      const tgt = pendingNeedleTarget;
+      pendingNeedleTarget = null;
+      if (!tgt || !bridge) {
+        if (currentState) applyState(currentState);
+        return;
+      }
+      const isPlayingNow = !!(currentState && currentState.track && currentState.track.isPlaying);
+      if (tgt.pause) {
+        if (isPlayingNow) bridge.playPause();
+        else if (currentState) applyState(currentState);
+        return;
+      }
+      if (tgt.singleTrack) {
+        bridge.seek(tgt.seekSec);
+        if (!isPlayingNow) bridge.playPause();
+        return;
+      }
+      const curIdx = tgt.track && typeof tgt.track.trackIndex === "number" ? tgt.track.trackIndex : 0;
+      if (tgt.trackIndex === curIdx) {
+        bridge.seek(tgt.seekSec);
+        if (!isPlayingNow) bridge.playPause();
+      } else {
+        const nextItem = tgt.tracks[tgt.trackIndex];
+        if (nextItem && nextItem.tidalTrackId) {
+          bridge.playTidalQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "TIDAL");
+        } else if (tgt.track && tgt.track.albumId) {
+          bridge.playLocalAlbumAt(tgt.track.albumId, tgt.trackIndex, tgt.seekSec);
+        }
+      }
+    };
+
+    grab.addEventListener("pointerup", finishDrag);
+    grab.addEventListener("pointercancel", finishDrag);
+  }
+  initTonearmDrag();
+
+  // Vinyl double-tap flips Side A / Side B (preventing plinth focus-toggle)
+  els.vinylDisc.addEventListener("dblclick", (e) => {
+    const track = currentState && currentState.track ? currentState.track : null;
+    if (track && Array.isArray(track.tracks) && track.tracks.length >= 2) {
+      e.stopPropagation();
+      flipVinylSide();
+    }
+  });
+  if (els.btnFlipSide) els.btnFlipSide.addEventListener("click", flipVinylSide);
+  if (els.btnSleeveFlip) els.btnSleeveFlip.addEventListener("click", flipVinylSide);
+  if (els.lyricsFloatingDisc) {
+    els.lyricsFloatingDisc.addEventListener("click", () => bridge && bridge.playPause());
+    els.lyricsFloatingDisc.addEventListener("dblclick", flipVinylSide);
+  }
+  if (els.btnNextAlbumShelf) {
+    els.btnNextAlbumShelf.addEventListener("click", () => {
+      const albId = currentState && currentState.track ? (currentState.track.albumId || "") : "";
+      if (bridge && bridge.playNextAlbum) {
+        bridge.playNextAlbum(albId);
+        openTab("player");
+      }
+    });
+  }
+  document.querySelectorAll(".shelf-sort-pills [data-sort]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.sort === librarySort);
+    btn.addEventListener("click", () => {
+      librarySort = btn.dataset.sort;
+      localStorage.setItem("spindeck_shelf_sort", librarySort);
+      document.querySelectorAll(".shelf-sort-pills [data-sort]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      renderLibrary();
+    });
+  });
+
   function applyArt(artUrl) {
     if (artUrl) {
       els.labelArt.src = artUrl;
@@ -982,6 +1281,7 @@
       els.sleeveArt.classList.add("visible");
       els.sleevePlaceholder.classList.add("hidden");
       els.lyricsArt.src = artUrl;
+      els.lyricsArt.classList.add("visible");
       els.coverBlurBg.style.backgroundImage = `url("${artUrl}")`;
       els.coverBlurBg.classList.add("has-art");
       sampleCoverColor(artUrl);
@@ -991,6 +1291,7 @@
       els.sleeveArt.classList.remove("visible");
       els.sleevePlaceholder.classList.remove("hidden");
       els.lyricsArt.removeAttribute("src");
+      els.lyricsArt.classList.remove("visible");
       els.coverBlurBg.classList.remove("has-art");
     }
   }
@@ -1016,6 +1317,8 @@
     } else {
       els.errorBanner.classList.add("hidden");
     }
+
+    let sideFracForArm = 0;
 
     if (track && state.activeKind !== "none") {
       els.sourceBadge.textContent = (isPlaying ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
@@ -1047,12 +1350,67 @@
       }
       els.timeTotal.textContent = formatTime(dur);
 
-      if (state.activeKind === "local" && Array.isArray(track.tracks) && track.tracks.length > 0) {
+      const hasMulti = state.activeKind === "local" && Array.isArray(track.tracks) && track.tracks.length > 0;
+      if (hasMulti) {
+        const meta = getSideMeta(track.tracks, track.trackIndex || 0);
+        const albId = track.albumId || track.album || "";
+
+        if (lastPlayedMeta.albumId && lastPlayedMeta.albumId === albId && lastPlayedMeta.side !== meta.side && !isFlippingNow) {
+          lastPlayedMeta = { albumId: albId, side: meta.side };
+          animateFlipVisual(meta.side, meta.sideCount);
+        } else {
+          if (lastPlayedMeta.albumId && lastPlayedMeta.albumId !== albId && track.album) {
+            showDeckToast("Disco no prato: " + track.album);
+          }
+          lastPlayedMeta = { albumId: albId, side: meta.side };
+        }
+
+        if (meta.sideCount !== currentSideCount) {
+          currentSideCount = meta.sideCount;
+          renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
+        }
+
+        const trackFrac = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0;
+        sideFracForArm = meta.sideCount > 0 ? (meta.sideIndex + trackFrac) / meta.sideCount : 0;
+
         els.trackCounterRow.classList.remove("hidden");
-        els.trackCounterText.textContent = `Side A · ${track.trackIndex + 1} of ${track.tracks.length}`;
-        els.counterFill.style.width = `${Math.round(((track.trackIndex + 1) / track.tracks.length) * 100)}%`;
+        els.trackCounterText.textContent = meta.canFlip
+          ? `Side ${meta.side} · ${meta.sideIndex + 1} de ${meta.sideCount} (Total ${track.trackIndex + 1}/${track.tracks.length})`
+          : `Faixa ${track.trackIndex + 1} de ${track.tracks.length}`;
+        els.counterFill.style.width = `${Math.round(((meta.sideIndex + 1) / Math.max(1, meta.sideCount)) * 100)}%`;
+
+        if (els.trackSidePill) {
+          els.trackSidePill.textContent = "LADO " + meta.side;
+          els.trackSidePill.classList.toggle("side-b", meta.side === "B");
+        }
+        if (els.labelSideBadge) els.labelSideBadge.textContent = "SIDE " + meta.side;
+        if (els.btnFlipSide) {
+          els.btnFlipSide.textContent = "SIDE " + meta.side;
+          els.btnFlipSide.classList.toggle("side-b", meta.side === "B");
+          els.btnFlipSide.disabled = !meta.canFlip;
+        }
+        if (els.btnSleeveFlip) {
+          els.btnSleeveFlip.classList.toggle("hidden", !meta.canFlip);
+          els.btnSleeveFlip.textContent = meta.side === "A" ? "Virar p/ B" : "Virar p/ A";
+        }
+        if (els.lyricsAlbumSub) {
+          els.lyricsAlbumSub.textContent = (track.album || "") + (meta.canFlip ? ` · Side ${meta.side}` : "");
+        }
       } else {
+        sideFracForArm = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0.15;
+        if (currentSideCount !== 1) {
+          currentSideCount = 1;
+          renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
+        }
         els.trackCounterRow.classList.add("hidden");
+        if (els.btnSleeveFlip) els.btnSleeveFlip.classList.add("hidden");
+        if (els.btnFlipSide) {
+          els.btnFlipSide.textContent = "SIDE A";
+          els.btnFlipSide.classList.remove("side-b");
+          els.btnFlipSide.disabled = true;
+        }
+        if (els.labelSideBadge) els.labelSideBadge.textContent = "SIDE A";
+        if (els.lyricsAlbumSub) els.lyricsAlbumSub.textContent = track.album || "";
       }
 
       maybeFetchLyrics(track.title, track.artist, track.album, dur);
@@ -1070,17 +1428,38 @@
       els.timeTotal.textContent = "0:00";
       els.trackCounterRow.classList.add("hidden");
       els.localQueueBar.classList.add("hidden");
+      if (els.btnSleeveFlip) els.btnSleeveFlip.classList.add("hidden");
+      if (els.lyricsAlbumSub) els.lyricsAlbumSub.textContent = "";
     }
 
-    els.vinylDisc.classList.toggle("playing", isPlaying);
-    els.vinylDisc.classList.toggle("paused", !isPlaying);
-    els.tonearm.classList.toggle("engaged", isPlaying);
-    els.tonearm.classList.toggle("resting", !isPlaying);
+    els.vinylDisc.classList.toggle("playing", isPlaying && !isFlippingNow);
+    els.vinylDisc.classList.toggle("paused", !isPlaying || isFlippingNow);
+    if (els.lyricsFloatingDisc) {
+      els.lyricsFloatingDisc.classList.toggle("playing", isPlaying);
+      els.lyricsFloatingDisc.classList.toggle("paused", !isPlaying);
+    }
+
+    if (!needleDragging) {
+      if (isPlaying && !isFlippingNow) {
+        const armDeg = 12 + sideFracForArm * 34;
+        els.tonearm.classList.add("engaged");
+        els.tonearm.classList.remove("resting");
+        els.tonearm.style.transform = "rotate(" + armDeg.toFixed(2) + "deg)";
+      } else {
+        els.tonearm.classList.remove("engaged");
+        els.tonearm.classList.add("resting");
+        els.tonearm.style.transform = "";
+      }
+    }
+
     els.strobeDot.classList.toggle("on", isPlaying);
     els.powerLed.classList.toggle("on", isPlaying);
     els.iconPlay.classList.toggle("hidden", isPlaying);
     els.iconPause.classList.toggle("hidden", !isPlaying);
 
+    if (document.getElementById("tab-library").classList.contains("active")) {
+      renderLibrary();
+    }
     updateAmbientAudio();
   }
 
@@ -1108,29 +1487,44 @@
   function renderLibrary() {
     const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
     els.albumCountInline.textContent = String(albums.length);
+    if (els.btnNextAlbumShelf) {
+      els.btnNextAlbumShelf.classList.toggle("hidden", albums.length < 2);
+    }
 
     if (currentLibrary.scanning) {
       els.libraryStatus.textContent = "Escaneando subpastas... (" + currentLibrary.scannedFolders + " pastas com músicas)";
     } else if (albums.length > 0) {
-      els.libraryStatus.textContent = (currentLibrary.masterName || "Pasta mestre") + " · " + albums.length + " álbuns encontrados";
+      els.libraryStatus.textContent = (currentLibrary.masterName || "Pasta mestre") + " · " + albums.length + (albums.length === 1 ? " disco na estante" : " discos na estante");
     } else {
-      els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas (ex: /Music no SD) para mapear todas as subpastas.";
+      els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas (ex: /Music no SD) para montar sua estante.";
     }
 
     const q = (els.librarySearch.value || "").trim().toLowerCase();
-    const filtered = q
+    const filtered = (q
       ? albums.filter((a) =>
           (a.title || "").toLowerCase().includes(q) ||
           (a.artist || "").toLowerCase().includes(q) ||
           (a.folderName || "").toLowerCase().includes(q)
         )
-      : albums;
+      : albums.slice()
+    ).sort((a, b) => {
+      if (librarySort === "tracks") return (b.trackCount || 0) - (a.trackCount || 0);
+      return (a.title || a.folderName || "").localeCompare(b.title || b.folderName || "");
+    });
 
+    const activeAlbumId = currentState && currentState.track ? (currentState.track.albumId || "") : "";
     els.albumGrid.innerHTML = "";
     filtered.forEach((album) => {
+      const isActive = activeAlbumId && album.id === activeAlbumId;
       const card = document.createElement("div");
-      card.className = "album-card";
+      card.className = "album-card" + (isActive ? " playing-album" : "");
       card.tabIndex = 0;
+
+      const stage = document.createElement("div");
+      stage.className = "shelf-sleeve-stage";
+
+      const vinylPeek = document.createElement("div");
+      vinylPeek.className = "shelf-vinyl-peek";
 
       const cov = document.createElement("div");
       cov.className = "album-cover";
@@ -1147,15 +1541,26 @@
         cov.textContent = "VINYL";
       }
 
+      if (isActive) {
+        const tag = document.createElement("span");
+        tag.className = "album-playing-tag";
+        tag.textContent = "No prato";
+        cov.appendChild(tag);
+      }
+
+      stage.appendChild(vinylPeek);
+      stage.appendChild(cov);
+
       const name = document.createElement("div");
       name.className = "album-name";
       name.textContent = album.title || album.folderName;
 
       const sub = document.createElement("div");
       sub.className = "album-sub";
-      sub.textContent = (album.artist || "Local") + " · " + album.trackCount + " faixas";
+      const sidesText = (album.trackCount || 0) >= 2 ? " · Lado A/B" : "";
+      sub.textContent = (album.artist || "Local") + " · " + album.trackCount + " faixas" + sidesText;
 
-      card.appendChild(cov);
+      card.appendChild(stage);
       card.appendChild(name);
       card.appendChild(sub);
 
@@ -1236,9 +1641,12 @@
     if (parsedLrc.length > 0) {
       parsedLrc.forEach((item, idx) => {
         const p = document.createElement("p");
-        p.className = "lyric-line";
+        p.className = "lyric-line seekable";
         p.dataset.idx = String(idx);
         p.textContent = item.text;
+        p.addEventListener("click", () => {
+          if (bridge) bridge.seek(item.time);
+        });
         container.appendChild(p);
       });
     } else if (plainLyrics) {

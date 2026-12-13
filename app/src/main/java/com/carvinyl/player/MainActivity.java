@@ -426,6 +426,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playTidalQueue(String tracksJson, int startIndex, String albumTitle) {
+            playTidalQueueAt(tracksJson, startIndex, 0.0, albumTitle);
+        }
+
+        @JavascriptInterface
+        public void playTidalQueueAt(String tracksJson, int startIndex, double seekSeconds, String albumTitle) {
             try {
                 JSONArray tracks = new JSONArray(tracksJson);
                 JSONObject album = new JSONObject();
@@ -434,7 +439,8 @@ public class MainActivity extends Activity {
                 album.put("artist", "TIDAL");
                 album.put("tracks", tracks);
                 sourceMode = "auto";
-                runOnUiThread(() -> LocalPlaybackService.playAlbum(MainActivity.this, album, startIndex, "", "TIDAL"));
+                long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
+                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, "", "TIDAL"));
             } catch (Exception ignored) {
             }
         }
@@ -525,11 +531,32 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playLocalAlbum(String albumId, int trackIndex) {
+            playLocalAlbumAt(albumId, trackIndex, 0.0);
+        }
+
+        @JavascriptInterface
+        public void playLocalAlbumAt(String albumId, int trackIndex, double seekSeconds) {
             JSONObject album = libraryManager.findAlbum(albumId);
             if (album == null) return;
             sourceMode = "auto";
             String cover = libraryManager.getCoverDataUrl(albumId);
-            runOnUiThread(() -> LocalPlaybackService.playAlbum(MainActivity.this, album, trackIndex, cover, "Local SD"));
+            long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
+            runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, trackIndex, seekMs, cover, "Local SD"));
+        }
+
+        @JavascriptInterface
+        public void playNextAlbum(String currentAlbumId) {
+            JSONObject nextAlb = libraryManager.findNextAlbum(currentAlbumId);
+            if (nextAlb == null) return;
+            sourceMode = "auto";
+            String nextId = nextAlb.optString("id");
+            String cover = libraryManager.getCoverDataUrl(nextId);
+            runOnUiThread(() -> LocalPlaybackService.playAlbum(MainActivity.this, nextAlb, 0, cover, "Local SD"));
+        }
+
+        @JavascriptInterface
+        public void setAutoAdvanceAlbum(boolean enabled) {
+            LocalPlaybackService.setAutoAdvanceAlbum(enabled);
         }
 
         @JavascriptInterface

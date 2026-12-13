@@ -125,6 +125,17 @@ public class LocalLibraryManager {
         return null;
     }
 
+    public synchronized JSONObject findNextAlbum(String currentAlbumId) {
+        if (albums.length() < 2) return null;
+        for (int i = 0; i < albums.length(); i++) {
+            JSONObject a = albums.optJSONObject(i);
+            if (a != null && currentAlbumId != null && currentAlbumId.equals(a.optString("id"))) {
+                return albums.optJSONObject((i + 1) % albums.length());
+            }
+        }
+        return albums.optJSONObject(0);
+    }
+
     public String getCoverDataUrl(String albumId) {
         File f = new File(getCoverDir(), albumId + ".jpg");
         if (!f.exists()) return "";

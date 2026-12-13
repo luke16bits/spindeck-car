@@ -64,6 +64,8 @@ public class LocalPlaybackService extends Service {
     private boolean isPlaying = false;
     private boolean isPrepared = false;
     private float pitchFactor = 1.0f;
+    private long pendingSeekMs = 0L;
+    private static volatile boolean autoAdvanceAlbum = true;
     private String lastError = "";
     private String currentCoverUrl = "";
     private String sourceLabel = "Local SD";
@@ -117,6 +119,10 @@ public class LocalPlaybackService extends Service {
     }
 
     public static void playAlbum(Context ctx, JSONObject album, int trackIndex, String coverDataUrl, String label) {
+        playAlbumAtMs(ctx, album, trackIndex, 0L, coverDataUrl, label);
+    }
+
+    public static void playAlbumAtMs(Context ctx, JSONObject album, int trackIndex, long seekMs, String coverDataUrl, String label) {
         Intent i = new Intent(ctx, LocalPlaybackService.class);
         if (Build.VERSION.SDK_INT >= 26) {
             ctx.startForegroundService(i);
@@ -125,13 +131,18 @@ public class LocalPlaybackService extends Service {
         }
         LocalPlaybackService svc = instance;
         if (svc != null) {
-            svc.handler.post(() -> svc.startAlbum(album, trackIndex, coverDataUrl, label));
+            svc.handler.post(() -> svc.startAlbum(album, trackIndex, seekMs, coverDataUrl, label));
         } else {
             pendingAlbum = album;
             pendingIndex = trackIndex;
+            pendingSeekOnStartMs = seekMs;
             pendingCover = coverDataUrl;
             pendingLabel = label;
         }
+    }
+
+    public static void setAutoAdvanceAlbum(boolean enabled) {
+        autoAdvanceAlbum = enabled;
     }
 
     public static void setPitch(float speed) {
@@ -168,6 +179,7 @@ public class LocalPlaybackService extends Service {
 
     private static JSONObject pendingAlbum;
     private static int pendingIndex = 0;
+    private static long pendingSeekOnStartMs = 0L;
     private static String pendingCover = "";
     private static String pendingLabel = "Local SD";
 
@@ -218,10 +230,12 @@ public class LocalPlaybackService extends Service {
         if (pendingAlbum != null) {
             JSONObject a = pendingAlbum;
             int idx = pendingIndex;
+            long seekMs = pendingSeekOnStartMs;
             String cov = pendingCover;
             String lbl = pendingLabel;
             pendingAlbum = null;
-            handler.post(() -> startAlbum(a, idx, cov, lbl));
+            pendingSeekOnStartMs = 0L;
+            handler.post(() -> startAlbum(a, idx, seekMs, cov, lbl));
         }
     }
 
@@ -252,7 +266,7 @@ public class LocalPlaybackService extends Service {
         super.onDestroy();
     }
 
-    private void startAlbum(JSONObject album, int index, String coverUrl, String label) {
+    private void startAlbum(JSONObject album, int index, long seekMs, String coverUrl, String label) {
         if (album == null) return;
         currentAlbum = album;
         currentTracks = album.optJSONArray("tracks");
@@ -260,6 +274,7 @@ public class LocalPlaybackService extends Service {
         currentCoverUrl = coverUrl != null ? coverUrl : "";
         sourceLabel = (label != null && !label.isEmpty()) ? label : "Local SD";
         currentIndex = Math.max(0, Math.min(index, currentTracks.length() - 1));
+        pendingSeekMs = Math.max(0L, seekMs);
         playCurrentTrack();
     }
 
@@ -340,6 +355,12 @@ public class LocalPlaybackService extends Service {
             player.setOnPreparedListener(mp -> {
                 isPrepared = true;
                 try {
+                    if (pendingSeekMs > 0L) {
+                        int d = mp.getDuration();
+                        long target = d > 0 ? Math.min(pendingSeekMs, Math.max(0, d - 500L)) : pendingSeekMs;
+                        mp.seekTo((int) target);
+                    }
+                    pendingSeekMs = 0L;
                     applyPlaybackParams(mp);
                     mp.start();
                     isPlaying = true;
@@ -353,7 +374,19 @@ public class LocalPlaybackService extends Service {
             player.setOnCompletionListener(mp -> {
                 if (currentIndex + 1 < currentTracks.length()) {
                     currentIndex++;
+                    pendingSeekMs = 0L;
                     playCurrentTrack();
+                } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id"))) {
+                    LocalLibraryManager lm = new LocalLibraryManager(this);
+                    JSONObject nextAlb = lm.findNextAlbum(currentAlbum.optString("id"));
+                    if (nextAlb != null) {
+                        String nextCover = lm.getCoverDataUrl(nextAlb.optString("id"));
+                        startAlbum(nextAlb, 0, 0L, nextCover, "Local SD");
+                        return;
+                    }
+                    isPlaying = false;
+                    updateSystemSession();
+                    emitState();
                 } else {
                     isPlaying = false;
                     updateSystemSession();

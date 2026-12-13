@@ -6,8 +6,9 @@
   <title>SpinDeck Studio</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body data-room="quiet-room" data-vinyl="emerald" data-chassis="graphite" data-layout="studio">
+<body data-room="warm-studio" data-vinyl="emerald" data-chassis="graphite" data-layout="studio">
   <div id="roomBgLayer" class="room-bg-layer">
+    <div id="roomPhotoBg" class="room-photo-bg"></div>
     <div id="coverBlurBg" class="cover-blur-bg"></div>
     <div id="roomSpotlight" class="room-spotlight"></div>
     <div id="roomGlow" class="room-glow"></div>
@@ -38,7 +39,7 @@
           <rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>
           <rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>
         </svg>
-        <span>Álbuns</span>
+        <span>Estante</span>
       </button>
       <button class="rail-btn" data-tab="lyrics">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -115,11 +116,15 @@
 
           <div class="sleeve-actions">
             <button id="btnQuickTidal" class="pill-action accent">TIDAL</button>
-            <button id="btnQuickLibrary" class="pill-action">Álbuns (<span id="albumCountInline">0</span>)</button>
+            <button id="btnQuickLibrary" class="pill-action">Estante (<span id="albumCountInline">0</span>)</button>
+            <button id="btnSleeveFlip" class="pill-action hidden" title="Virar Lado A / B">Virar Lado</button>
           </div>
 
           <div id="trackCounterRow" class="track-counter hidden">
-            <span id="trackCounterText">Side A · 1 of 1</span>
+            <div class="track-counter-top">
+              <span id="trackCounterText">Side A · 1 of 1</span>
+              <span id="trackSidePill" class="side-pill">LADO A</span>
+            </div>
             <div class="counter-bar"><div id="counterFill" class="counter-fill"></div></div>
           </div>
 
@@ -136,21 +141,27 @@
               <button id="btnChassisZoom" class="chassis-chip" title="Vitrola Gigante no Centro">ZOOM</button>
             </div>
 
+            <div id="needleHud" class="needle-hud hidden">Arraste a agulha</div>
+            <div id="deckToast" class="deck-toast hidden"></div>
+
             <div class="platter-well">
               <div class="strobe-dots-ring"></div>
-              <div class="platter-rim">
-                <div id="vinylDisc" class="vinyl-disc paused">
-                  <canvas id="vinylCanvas" class="vinyl-canvas" width="640" height="640"></canvas>
-                  <div class="vinyl-grooves"></div>
-                  <div class="vinyl-sheen"></div>
-                  <div class="vinyl-label">
-                    <img id="labelArt" src="" alt="" />
-                    <div id="labelFallback" class="label-fallback">
-                      <span class="label-brand">SPINDECK</span>
-                      <span class="label-rpm" id="labelRpmText">33⅓</span>
+              <div id="platterFlipWrap" class="platter-flip-wrap">
+                <div class="platter-rim">
+                  <div id="vinylDisc" class="vinyl-disc paused" title="Duplo toque para virar Lado A / B">
+                    <canvas id="vinylCanvas" class="vinyl-canvas" width="640" height="640"></canvas>
+                    <div class="vinyl-grooves"></div>
+                    <div class="vinyl-sheen"></div>
+                    <div class="vinyl-label">
+                      <img id="labelArt" src="" alt="" />
+                      <div id="labelFallback" class="label-fallback">
+                        <span class="label-brand">SPINDECK</span>
+                        <span class="label-rpm" id="labelRpmText">33⅓</span>
+                      </div>
+                      <span id="labelSideBadge" class="label-side-badge">SIDE A</span>
+                      <div class="label-press-ring"></div>
+                      <div class="spindle"></div>
                     </div>
-                    <div class="label-press-ring"></div>
-                    <div class="spindle"></div>
                   </div>
                 </div>
               </div>
@@ -160,8 +171,9 @@
               <div id="strobeDot" class="strobe-led"></div>
             </div>
 
-            <!-- S-Shaped Tonearm -->
+            <!-- S-Shaped Interactive Tonearm -->
             <div id="tonearm" class="tonearm resting">
+              <div id="tonearmGrab" class="tonearm-grab" title="Arraste a agulha pela vitrola"></div>
               <svg class="tonearm-svg" viewBox="0 0 130 330" width="130" height="330">
                 <defs>
                   <linearGradient id="armMetal" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -205,6 +217,7 @@
               <button id="btnPlinthPower" class="hw-btn big">START<br/>STOP</button>
               <button id="btnSpeed33" class="hw-btn speed active">33</button>
               <button id="btnSpeed45" class="hw-btn speed">45</button>
+              <button id="btnFlipSide" class="hw-btn side" title="Virar disco (Lado A / B)">SIDE A</button>
             </div>
 
             <div class="chassis-brand-l">SPINDECK STUDIO</div>
@@ -242,31 +255,55 @@
         </div>
       </section>
 
-      <!-- TAB: LYRICS (Full View) -->
+      <!-- TAB: LYRICS (Floating Vinyl + Synced Lyrics) -->
       <section id="tab-lyrics" class="tab-view lyrics-view">
         <div class="lyrics-layout">
-          <div class="lyrics-mini-sleeve">
-            <img id="lyricsArt" src="" alt="" />
-            <div id="lyricsTrackTitle" class="lyrics-track-title">Letras sincronizadas</div>
-            <div id="lyricsTrackArtist" class="lyrics-track-artist">LRCLIB</div>
-          </div>
           <div class="lyrics-scroll-panel">
             <div id="lyricsBody" class="lyrics-body">
               <p class="lyrics-empty">Toque uma música no TIDAL ou SD para acompanhar a letra.</p>
             </div>
           </div>
+          <div class="lyrics-vinyl-stage">
+            <div id="lyricsFloatingDisc" class="lyrics-floating-disc paused" title="Toque para Play/Pause · Duplo toque para virar Lado A/B">
+              <canvas id="lyricsVinylCanvas" class="vinyl-canvas" width="420" height="420"></canvas>
+              <div class="vinyl-grooves"></div>
+              <div class="vinyl-sheen"></div>
+              <div class="vinyl-label lyrics-center-label">
+                <img id="lyricsArt" src="" alt="" />
+                <div id="lyricsLabelFallback" class="label-fallback">
+                  <span class="label-brand">SPINDECK</span>
+                  <span class="label-rpm" id="lyricsRpmText">33⅓</span>
+                </div>
+                <div class="label-press-ring"></div>
+                <div class="spindle"></div>
+              </div>
+            </div>
+            <div id="lyricsTrackTitle" class="lyrics-track-title">Letras sincronizadas</div>
+            <div id="lyricsTrackArtist" class="lyrics-track-artist">LRCLIB · Toque uma linha para avançar</div>
+            <div id="lyricsAlbumSub" class="lyrics-album-sub"></div>
+          </div>
         </div>
       </section>
 
-      <!-- TAB: LIBRARY -->
+      <!-- TAB: SHELF / LIBRARY -->
       <section id="tab-library" class="tab-view library-view">
+        <div class="shelf-header">
+          <div class="shelf-title-wrap">
+            <h2>Estante de Discos</h2>
+            <span id="libraryStatus" class="library-status">Nenhuma pasta selecionada ainda.</span>
+          </div>
+          <div class="shelf-sort-pills">
+            <button class="chip-btn active" data-sort="az">A–Z</button>
+            <button class="chip-btn" data-sort="tracks">Mais faixas</button>
+            <button id="btnNextAlbumShelf" class="chip-btn hidden">Próximo Disco ⏭</button>
+          </div>
+        </div>
         <div class="library-toolbar">
           <input id="librarySearch" class="search-input" type="search" placeholder="Buscar álbum, artista ou pasta..." />
           <button id="btnPickMaster" class="action-btn primary">Escolher Pasta Mestre (SD)</button>
           <button id="btnRescan" class="action-btn">Re-escanear</button>
         </div>
-        <div id="libraryStatus" class="library-status">Nenhuma pasta selecionada ainda.</div>
-        <div id="albumGrid" class="album-grid"></div>
+        <div id="albumGrid" class="album-grid shelf-grid"></div>
       </section>
 
       <!-- TAB: STUDIO & VINYL -->
@@ -308,13 +345,15 @@
 
           <div class="style-card">
             <h3>Ambiente / Fundo</h3>
-            <div class="chip-grid two-col">
-              <button class="chip-btn active" data-set-room="quiet-room">Quiet Room</button>
-              <button class="chip-btn" data-set-room="jazz-bar">Jazz Bar</button>
-              <button class="chip-btn" data-set-room="midnight">Midnight Apt</button>
-              <button class="chip-btn" data-set-room="rainy">Rainy Window</button>
-              <button class="chip-btn" data-set-room="fireplace">Fireplace</button>
-              <button class="chip-btn" data-set-room="cover-blur">Capa Imersiva</button>
+            <div class="room-grid">
+              <button class="room-card active" data-set-room="warm-studio" style="background-image:url('rooms/warm-studio.webp')"><span>Warm Studio</span></button>
+              <button class="room-card" data-set-room="jazz-bar" style="background-image:url('rooms/jazz-bar.webp')"><span>Jazz Lounge</span></button>
+              <button class="room-card" data-set-room="midnight" style="background-image:url('rooms/midnight.webp')"><span>Midnight City</span></button>
+              <button class="room-card" data-set-room="rainy" style="background-image:url('rooms/rainy.webp')"><span>Rainy Window</span></button>
+              <button class="room-card" data-set-room="fireplace" style="background-image:url('rooms/fireplace.webp')"><span>Fireplace</span></button>
+              <button class="room-card" data-set-room="rooftop" style="background-image:url('rooms/rooftop.webp')"><span>Golden Rooftop</span></button>
+              <button class="room-card dark" data-set-room="quiet-room"><span>Minimal Dark</span></button>
+              <button class="room-card adaptive" data-set-room="cover-blur"><span>Capa Imersiva</span></button>
             </div>
 
             <h3>Mixer de Som Ambiente (Intensidades)</h3>
@@ -341,6 +380,10 @@
             <label class="toggle-row">
               <input id="chkAutoHide" type="checkbox" />
               <span>Auto-ocultar barra inferior no modo Foco (Descanso de tela)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="chkAutoNextAlbum" type="checkbox" checked />
+              <span>Trocar disco automaticamente ao terminar o Lado B</span>
             </label>
           </div>
         </div>
@@ -370,7 +413,7 @@
 
           <div class="setting-card">
             <h3>Dicas da Vitrola</h3>
-            <p><strong>Pitch:</strong> arraste o fader à direita do prato (duplo toque volta para 0%).<br/><strong>Letras no Deck:</strong> clique em <em>Letras</em> na barra inferior.</p>
+            <p><strong>Agulha:</strong> arraste o braço/agulha sobre o disco para trocar de faixa ou avançar na música.<br/><strong>Lado A / B:</strong> dê dois toques no vinil ou clique em <em>SIDE A/B</em> para virar o disco.<br/><strong>Pitch:</strong> arraste o fader à direita (duplo toque zera).</p>
           </div>
         </div>
       </section>
