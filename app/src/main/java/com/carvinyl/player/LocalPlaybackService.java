@@ -70,6 +70,7 @@ public class LocalPlaybackService extends Service {
     private int loadGeneration = 0;
     private boolean isPlaying = false;
     private boolean isPrepared = false;
+    private boolean isBufferingTrack = false;
     private float pitchFactor = 1.0f;
     private long pendingSeekMs = 0L;
     private static volatile boolean autoAdvanceAlbum = true;
@@ -329,6 +330,7 @@ public class LocalPlaybackService extends Service {
         lastError = "";
         isPrepared = false;
         isPlaying = false;
+        isBufferingTrack = true;
         requestFocus();
         saveResumeStateAsync();
 
@@ -349,6 +351,7 @@ public class LocalPlaybackService extends Service {
                 } catch (Exception e) {
                     handler.post(() -> {
                         if (gen == loadGeneration) {
+                            isBufferingTrack = false;
                             lastError = e.getMessage() != null ? e.getMessage() : "Erro ao carregar stream TIDAL";
                             emitState();
                         }
@@ -396,6 +399,7 @@ public class LocalPlaybackService extends Service {
 
             player.setOnPreparedListener(mp -> {
                 isPrepared = true;
+                isBufferingTrack = false;
                 try {
                     if (pendingSeekMs > 0L) {
                         int d = mp.getDuration();
@@ -493,8 +497,15 @@ public class LocalPlaybackService extends Service {
             } catch (Exception ignored) {
             }
             isPlaying = false;
+            isBufferingTrack = false;
             saveResumeStateSync();
             updateSystemSession();
+            emitState();
+        } else if (isBufferingTrack) {
+            loadGeneration++;
+            isBufferingTrack = false;
+            isPlaying = false;
+            saveResumeStateSync();
             emitState();
         }
     }
@@ -550,6 +561,7 @@ public class LocalPlaybackService extends Service {
         loadGeneration++;
         isPlaying = false;
         isPrepared = false;
+        isBufferingTrack = false;
         releasePlayer();
         abandonFocus();
         currentAlbum = null;
@@ -710,6 +722,7 @@ public class LocalPlaybackService extends Service {
             obj.put("trackIndex", currentIndex);
             obj.put("tracks", currentTracks);
             obj.put("isPlaying", isPlaying);
+            obj.put("loading", isBufferingTrack);
             obj.put("position", posSec);
             obj.put("duration", durSec);
             obj.put("canSeek", isPrepared);
@@ -862,6 +875,7 @@ public class LocalPlaybackService extends Service {
             obj.put("trackIndex", idx);
             obj.put("tracks", tracks);
             obj.put("isPlaying", false);
+            obj.put("loading", false);
             obj.put("position", posSec);
             obj.put("duration", durSec);
             obj.put("canSeek", true);

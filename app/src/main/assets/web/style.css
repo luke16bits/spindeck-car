@@ -1483,16 +1483,16 @@ body[data-vinyl="coke-clear"] .slipmat-layer {
 .chassis-brand-l { left: 22px; }
 .chassis-brand-r { right: 22px; }
 
-/* CENTRO HD (ZERO OVERLAP!) */
+/* CENTRO HD (with song list & widened left column!) */
 body[data-layout="center"] .deck-stage {
-  gap: 18px;
-  justify-content: center;
+  gap: 10px;
+  justify-content: space-between;
 }
 
 body[data-layout="center"] .sleeve-panel {
-  flex: 0 0 190px;
-  gap: 10px;
-  padding-left: 0;
+  flex: 0 0 clamp(220px, 26vw, 300px);
+  gap: 8px;
+  padding-left: 4px;
 }
 
 body[data-layout="center"] .sleeve-wrapper {
@@ -1503,9 +1503,7 @@ body[data-layout="center"] .sleeve-wrapper {
 body[data-layout="center"] .track-title { font-size: 18px; }
 body[data-layout="center"] .track-artist { font-size: 13px; }
 body[data-layout="center"] .track-album-sub,
-body[data-layout="center"] .sleeve-actions,
-body[data-layout="center"] .track-counter,
-body[data-layout="center"] .queue-strip {
+body[data-layout="center"] .sleeve-actions {
   display: none !important;
 }
 
@@ -2455,8 +2453,8 @@ body[data-ui-scale="xl"] .toggle-row input[type="checkbox"] { width: 24px; heigh
   .studio-frame { padding: 8px 10px; gap: 10px; }
   .left-rail { padding: 7px 5px; gap: 4px; }
   .stage-column { gap: 8px; }
-  .deck-stage { gap: 10px; padding: 0; }
-  .sleeve-panel { flex: 0 0 192px; gap: 6px; padding-left: 2px; }
+  .deck-stage { gap: 8px; padding: 0; }
+  .sleeve-panel { flex: 0 0 clamp(220px, 27vw, 305px); gap: 6px; padding-left: 2px; }
   .sleeve-wrapper { width: 134px; height: 134px; }
   .track-title { font-size: 18px; }
   .track-artist { font-size: 13px; }
@@ -2504,7 +2502,7 @@ body[data-ui-scale="xl"] .toggle-row input[type="checkbox"] { width: 24px; heigh
     --dock-play-icon: 38px;
     --dock-pill-font: 13.5px;
   }
-  .sleeve-panel { flex: 0 0 182px; gap: 5px; }
+  .sleeve-panel { flex: 0 0 clamp(196px, 28vw, 255px); gap: 5px; }
   .sleeve-wrapper { width: 108px; height: 108px; }
   .track-title { font-size: 16px; }
   .pill-action { padding: 6px 10px; min-height: 34px; font-size: 12px; white-space: nowrap; }

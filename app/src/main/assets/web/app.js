@@ -900,7 +900,8 @@
   }
 
   function syncSpinPlayback() {
-    const playing = !!(currentState && currentState.track && currentState.track.isPlaying);
+    const trk = currentState && currentState.track;
+    const playing = !!(trk && (trk.isPlaying || trk.loading));
     const shouldSpin = playing && !isFlippingNow;
     const baseRate = (rpm45 ? 1.35 : 1.0) * pitchSpeed;
     const lyricsTab = document.getElementById("tab-lyrics");
@@ -1828,6 +1829,8 @@
     currentState = state;
     const track = state && state.track ? state.track : null;
     const isPlaying = !!(track && track.isPlaying);
+    const isLoading = !!(track && track.loading);
+    const armActive = (isPlaying || isLoading) && !isFlippingNow;
 
     if (typeof state.volume === "number" && state.volume !== lastVolumeShown) {
       lastVolumeShown = state.volume;
@@ -1844,12 +1847,12 @@
     let sideFracForArm = 0;
 
     if (track && state.activeKind !== "none") {
-      const trackSig = `${state.activeKind}|${track.albumId || ""}|${track.trackIndex ?? 0}|${track.title || ""}|${track.artist || ""}|${track.sourceName || ""}|${isPlaying ? 1 : 0}`;
+      const trackSig = `${state.activeKind}|${track.albumId || ""}|${track.trackIndex ?? 0}|${track.title || ""}|${track.artist || ""}|${track.sourceName || ""}|${(isPlaying || isLoading) ? 1 : 0}`;
       const trackChanged = trackSig !== lastTrackSig;
       if (trackChanged) {
         lastTrackSig = trackSig;
-        els.sourceBadge.textContent = (isPlaying ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
-        els.eqDots.classList.toggle("playing", isPlaying);
+        els.sourceBadge.textContent = ((isPlaying || isLoading) ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
+        els.eqDots.classList.toggle("playing", isPlaying || isLoading);
         els.trackTitle.textContent = track.title || "Sem título";
         els.trackArtist.textContent = track.artist || "Artista desconhecido";
         els.trackAlbum.textContent = track.album || "";
@@ -1972,16 +1975,16 @@
       if (els.lyricsAlbumSub) els.lyricsAlbumSub.textContent = "";
     }
 
-    els.vinylDisc.classList.toggle("playing", isPlaying && !isFlippingNow);
-    els.vinylDisc.classList.toggle("paused", !isPlaying || isFlippingNow);
-    if (plinthEl) plinthEl.classList.toggle("playing-spin", isPlaying);
+    els.vinylDisc.classList.toggle("playing", armActive);
+    els.vinylDisc.classList.toggle("paused", !armActive);
+    if (plinthEl) plinthEl.classList.toggle("playing-spin", armActive);
     if (els.lyricsFloatingDisc) {
-      els.lyricsFloatingDisc.classList.toggle("playing", isPlaying);
-      els.lyricsFloatingDisc.classList.toggle("paused", !isPlaying);
+      els.lyricsFloatingDisc.classList.toggle("playing", armActive);
+      els.lyricsFloatingDisc.classList.toggle("paused", !armActive);
     }
 
     if (!needleDragging) {
-      if (isPlaying && !isFlippingNow) {
+      if (armActive) {
         const armDeg = ARM_MIN_DEG + sideFracForArm * (ARM_MAX_DEG - ARM_MIN_DEG);
         els.tonearm.classList.add("engaged");
         els.tonearm.classList.remove("resting");
@@ -1993,10 +1996,10 @@
       }
     }
 
-    els.strobeDot.classList.toggle("on", isPlaying);
-    els.powerLed.classList.toggle("on", isPlaying);
-    els.iconPlay.classList.toggle("hidden", isPlaying);
-    els.iconPause.classList.toggle("hidden", !isPlaying);
+    els.strobeDot.classList.toggle("on", armActive);
+    els.powerLed.classList.toggle("on", armActive);
+    els.iconPlay.classList.toggle("hidden", isPlaying || isLoading);
+    els.iconPause.classList.toggle("hidden", !(isPlaying || isLoading));
 
     syncSpinPlayback();
     updateAmbientAudio();
