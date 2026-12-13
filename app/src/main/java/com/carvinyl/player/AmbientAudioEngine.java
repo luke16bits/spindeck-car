@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
  */
 public final class AmbientAudioEngine {
 
-    private static final int SAMPLE_RATE = 22050;
+    private static final int SAMPLE_RATE = 44100;
     private static final String PREFS = "spindeck_prefs";
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
 
@@ -96,9 +96,9 @@ public final class AmbientAudioEngine {
             prev = previewCrackle;
         }
 
-        float cVol = (c > 0 && (play || prev)) ? (c / 100f) * 0.48f : 0f;
-        float rVol = r > 0 ? (r / 100f) * 0.36f : 0f;
-        float fVol = f > 0 ? (f / 100f) * 0.42f : 0f;
+        float cVol = (c > 0 && (play || prev)) ? (float) Math.pow(c / 100.0, 0.85) * 0.96f : 0f;
+        float rVol = r > 0 ? (float) Math.pow(r / 100.0, 0.85) * 0.85f : 0f;
+        float fVol = f > 0 ? (float) Math.pow(f / 100.0, 0.85) * 0.94f : 0f;
 
         if (cVol > 0f && crackleTrack == null) {
             crackleTrack = createLoopedTrack(buildCracklePcm(4));
@@ -175,33 +175,33 @@ public final class AmbientAudioEngine {
         double lp = 0, hpPrevX = 0, hpPrevY = 0;
         double popEnv = 0;
         int popSign = 1;
-        double popDecay = 0.89;
+        double popDecay = 0.945;
 
         for (int i = 0; i < n; i++) {
             double w = rng.nextDouble() * 2.0 - 1.0;
-            // Warm band-limited vinyl groove surface floor
-            lp = lp * 0.72 + w * 0.28;
-            double hp = 0.90 * (hpPrevY + lp - hpPrevX);
+            // Audible warm vinyl surface hiss (~450Hz..4kHz at 44.1kHz)
+            lp = lp * 0.62 + w * 0.38;
+            double hp = 0.92 * (hpPrevY + lp - hpPrevX);
             hpPrevX = lp;
             hpPrevY = hp;
 
-            // Occasional crisp analog dust ticks (1-3ms decay, never muddy thumps)
+            // Fuller analog dust ticks & needle crackles (~18/sec, 2-5ms body)
             double r = rng.nextDouble();
-            if (r < 0.00032 && popEnv < 0.04) {
-                popEnv = 0.45 + rng.nextDouble() * 0.50;
+            if (r < 0.00024 && popEnv < 0.05) {
+                popEnv = 0.62 + rng.nextDouble() * 0.38;
                 popSign = rng.nextBoolean() ? 1 : -1;
-                popDecay = 0.86 + rng.nextDouble() * 0.05;
-            } else if (r < 0.0014 && popEnv < 0.03) {
-                popEnv = 0.14 + rng.nextDouble() * 0.20;
+                popDecay = 0.935 + rng.nextDouble() * 0.025;
+            } else if (r < 0.0011 && popEnv < 0.04) {
+                popEnv = 0.28 + rng.nextDouble() * 0.32;
                 popSign = rng.nextBoolean() ? 1 : -1;
-                popDecay = 0.82 + rng.nextDouble() * 0.06;
+                popDecay = 0.91 + rng.nextDouble() * 0.03;
             }
             popEnv *= popDecay;
 
-            double tick = popSign * popEnv * (0.55 + rng.nextDouble() * 0.45);
-            f[i] = (float) Math.max(-0.95, Math.min(0.95, hp * 0.19 + tick * 0.72));
+            double tick = popSign * popEnv * (0.65 + rng.nextDouble() * 0.35);
+            f[i] = (float) (hp * 0.52 + tick * 0.95);
         }
-        return crossfadeToShort(f);
+        return normalizeAndCrossfade(f, 0.90f);
     }
 
     private static short[] buildRainPcm(int seconds) {
@@ -211,14 +211,14 @@ public final class AmbientAudioEngine {
         double b0 = 0, b1 = 0, b2 = 0, lp = 0;
         for (int i = 0; i < n; i++) {
             double w = rng.nextDouble() * 2.0 - 1.0;
-            b0 = 0.996 * b0 + w * 0.030;
-            b1 = 0.980 * b1 + w * 0.036;
-            b2 = 0.935 * b2 + w * 0.052;
-            double pink = (b0 + b1 + b2 + w * 0.06) * 0.34;
-            lp = lp * 0.65 + pink * 0.35;
-            f[i] = (float) Math.max(-0.92, Math.min(0.92, lp));
+            b0 = 0.997 * b0 + w * 0.032;
+            b1 = 0.985 * b1 + w * 0.038;
+            b2 = 0.945 * b2 + w * 0.055;
+            double pink = (b0 + b1 + b2 + w * 0.07) * 0.42;
+            lp = lp * 0.58 + pink * 0.42;
+            f[i] = (float) lp;
         }
-        return crossfadeToShort(f);
+        return normalizeAndCrossfade(f, 0.82f);
     }
 
     private static short[] buildFirePcm(int seconds) {
@@ -230,29 +230,36 @@ public final class AmbientAudioEngine {
         int snapSign = 1;
         for (int i = 0; i < n; i++) {
             double w = rng.nextDouble() * 2.0 - 1.0;
-            rumble = (rumble + 0.035 * w) / 1.035;
-            if (rng.nextDouble() < 0.00045 && snapEnv < 0.05) {
-                snapEnv = 0.35 + rng.nextDouble() * 0.50;
+            rumble = (rumble + 0.032 * w) / 1.032;
+            if (rng.nextDouble() < 0.00035 && snapEnv < 0.05) {
+                snapEnv = 0.55 + rng.nextDouble() * 0.45;
                 snapSign = rng.nextBoolean() ? 1 : -1;
             }
-            snapEnv *= 0.91;
-            double val = rumble * 1.45 + snapSign * snapEnv * 0.48;
-            f[i] = (float) Math.max(-0.92, Math.min(0.92, val));
+            snapEnv *= 0.945;
+            f[i] = (float) (rumble * 2.1 + snapSign * snapEnv * 0.72);
         }
-        return crossfadeToShort(f);
+        return normalizeAndCrossfade(f, 0.88f);
     }
 
-    private static short[] crossfadeToShort(float[] f) {
+    private static short[] normalizeAndCrossfade(float[] f, float targetPeak) {
         int n = f.length;
-        int fade = Math.min(1024, n / 8);
+        int fade = Math.min(2048, n / 8);
         for (int i = 0; i < fade; i++) {
             float t = i / (float) fade;
             int tailIdx = n - fade + i;
             f[i] = f[i] * t + f[tailIdx] * (1f - t);
         }
-        short[] out = new short[n - fade];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = (short) Math.max(-32767, Math.min(32767, Math.round(f[i] * 32767f)));
+        float peak = 0.001f;
+        int outLen = n - fade;
+        for (int i = 0; i < outLen; i++) {
+            float a = Math.abs(f[i]);
+            if (a > peak) peak = a;
+        }
+        float scale = Math.min(4.0f, targetPeak / peak);
+        short[] out = new short[outLen];
+        for (int i = 0; i < outLen; i++) {
+            float v = Math.max(-0.98f, Math.min(0.98f, f[i] * scale));
+            out[i] = (short) Math.round(v * 32767f);
         }
         return out;
     }

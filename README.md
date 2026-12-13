@@ -5,9 +5,9 @@ Player de vinil em alta definição para Android e centrais multimídia automoti
 ## Download direto (APK)
 - **Baixar APK direto (Latest):** [SpinDeck-latest.apk](https://github.com/luke16bits/spindeck-car/releases/latest/download/SpinDeck-latest.apk)
 - **Latest Releases:** https://github.com/luke16bits/spindeck-car/releases/latest
-- **Download direto (`v1.0.7`):** [SpinDeck-v1.0.7.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.7/SpinDeck-v1.0.7.apk)
+- **Download direto (`v1.0.8`):** [SpinDeck-v1.0.8.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.8/SpinDeck-v1.0.8.apk)
 
-## Recursos atuais (`v1.0.7`)
+## Recursos atuais (`v1.0.8`)
 - **3 Modos de Exibição:** Estúdio HD, Centro HD e **Vitrola Pura** (deck em tela inteira widescreen).
 - **Modelos de Vitrola:** *Crowley*, *Tora Natural*, *Motor Belt* (com correia e motor sincronizado), *Nakay*, *Prismática* (LED interativo), *Grafite*, *Studio Silver*, *Walnut* e *Smoked*.
 - **Lado A / Lado B + Flip 3D:** divide faixas do álbum automaticamente em 2 lados com sulcos reais separando as músicas e giro 3D ao virar o disco.
@@ -15,7 +15,8 @@ Player de vinil em alta definição para Android e centrais multimídia automoti
 - **Edições de Vinil & Slipmat:** categorias *Clássicas*, *Misturadas*, *Marmorizadas* e *Transparentes*, além de feltro/cortiça com texto reto ou curvado (fixo ou girando junto).
 - **Estante (`Shelf`) & Letras:** capas com vinil lateral, troca automática para o próximo disco ao fim do Lado B, e letras sincronizadas via LRCLIB com disco girando ao lado.
 - **TIDAL integrado + Pasta local/SD:** reprodução local com permissões mínimas (apenas acesso a arquivos de áudio) e streaming TIDAL com suporte a manifestos DASH locais.
-- **Compositor GPU & layout 7":** rotação do vinil e do motor diretamente no compositor GPU do Android (zero loop em JS), início rápido com carregamento sob demanda da estante e ícones/botões ampliados para telas de 7 polegadas.
+- **Compositor GPU, pré-cache & layout 7" ajustável:** rotação no compositor GPU do Android, pré-cache em memória das texturas do vinil, seletor de **Tamanho dos Botões & Menu** em Ajustes (`Compacto`, `Padrão`, `Carro +30%`, `Extra +50%`), *Vitrola* em 1 coluna no carro, *Letras* ampliadas e *Estante* / *TIDAL* (Favoritas, Álbuns, Playlists e Busca) em grid de 4 colunas.
+- **Chiado da Agulha, Chuva & Lareira nativos:** mixagem PCM `44.1 kHz` em hardware (`AudioTrack.MODE_STATIC`), reforçada para ser audível dentro do carro sem conflito de foco de áudio.
 - **Atualizador integrado:** verifica novas releases diretamente no GitHub (`luke16bits/spindeck-car`).
 
 ## Roadmap futuro

@@ -96,6 +96,8 @@
     tidalStatus: document.getElementById("tidalStatus"),
     tidalContentGrid: document.getElementById("tidalContentGrid"),
     tidalSearchInput: document.getElementById("tidalSearchInput"),
+    btnTidalSearchClear: document.getElementById("btnTidalSearchClear"),
+    btnSettingsTidalSignOut: document.getElementById("btnSettingsTidalSignOut"),
     appVersionLabel: document.getElementById("appVersionLabel"),
     perfStatusText: document.getElementById("perfStatusText"),
     btnCheckUpdate: document.getElementById("btnCheckUpdate"),
@@ -135,6 +137,9 @@
   let slipmatSpin = localStorage.getItem("spindeck_slipmat_spin") !== "static";
   let perfMode = localStorage.getItem("spindeck_perf_mode") || "auto";
   if (perfMode !== "auto" && perfMode !== "60" && perfMode !== "30") perfMode = "auto";
+  let uiScale = localStorage.getItem("spindeck_ui_scale") || "car";
+  if (["compact", "normal", "car", "xl"].indexOf(uiScale) < 0) uiScale = "car";
+  const vinylTexCache = new Map();
   const spinAnims = { disc: null, slipmat: null, lyrics: null, pulley: null };
   let lyricsCanvasDirty = true;
   let libraryDirty = true;
@@ -503,12 +508,33 @@
       }
     }
     ctx.restore();
+    if (vinylTexCache.size >= 6) {
+      const oldest = vinylTexCache.keys().next().value;
+      vinylTexCache.delete(oldest);
+    }
+    vinylTexCache.set(cacheKey, off);
+    targetCtx.clearRect(0, 0, size, size);
+    targetCtx.drawImage(off, 0, 0);
   }
 
   function drawVinylToCanvas(canvas, vinyl, sideBounds) {
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
     const size = canvas.width;
+    const targetCtx = canvas.getContext("2d");
+    const boundsKey = Array.isArray(sideBounds) ? sideBounds.map((x) => x.toFixed(2)).join(",") : "0,1";
+    const adaptKey = vinyl.indexOf("adaptive") >= 0 ? "|" + adaptivePalette.join(",") : "";
+    const cacheKey = size + "|" + vinyl + "|" + boundsKey + adaptKey;
+
+    if (vinylTexCache.has(cacheKey)) {
+      targetCtx.clearRect(0, 0, size, size);
+      targetCtx.drawImage(vinylTexCache.get(cacheKey), 0, 0);
+      return;
+    }
+
+    const off = document.createElement("canvas");
+    off.width = size;
+    off.height = size;
+    const ctx = off.getContext("2d");
     const cx = size / 2;
     const cy = size / 2;
     const R = size / 2;
@@ -678,6 +704,13 @@
     }
 
     ctx.restore();
+    if (vinylTexCache.size >= 6) {
+      const oldest = vinylTexCache.keys().next().value;
+      vinylTexCache.delete(oldest);
+    }
+    vinylTexCache.set(cacheKey, off);
+    targetCtx.clearRect(0, 0, size, size);
+    targetCtx.drawImage(off, 0, 0);
   }
 
   function renderVinylTexture(vinyl) {
@@ -781,6 +814,22 @@
   document.querySelectorAll("[data-set-layout]").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.setLayout)));
   document.querySelectorAll("[data-set-vinyl]").forEach((b) => b.addEventListener("click", () => setVinyl(b.dataset.setVinyl)));
   document.querySelectorAll("[data-set-slipmat]").forEach((b) => b.addEventListener("click", () => setSlipmat(b.dataset.setSlipmat)));
+
+  function setUiScale(scale) {
+    if (["compact", "normal", "car", "xl"].indexOf(scale) < 0) scale = "car";
+    uiScale = scale;
+    localStorage.setItem("spindeck_ui_scale", uiScale);
+    document.body.setAttribute("data-ui-scale", uiScale);
+    document.querySelectorAll("[data-set-ui-scale]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setUiScale === uiScale);
+    });
+    requestAnimationFrame(() => {
+      fitStageLayout();
+      applyPerfMode();
+    });
+  }
+  document.querySelectorAll("[data-set-ui-scale]").forEach((b) => b.addEventListener("click", () => setUiScale(b.dataset.setUiScale)));
+  setUiScale(uiScale);
 
   function isTransparentVinyl() {
     const v = document.body.getAttribute("data-vinyl") || "";
@@ -1262,6 +1311,9 @@
     const signed = !!tidalAccount.signedIn;
     els.tidalLoginBox.classList.toggle("hidden", signed);
     els.tidalBrowseBox.classList.toggle("hidden", !signed);
+    if (els.btnSettingsTidalSignOut) {
+      els.btnSettingsTidalSignOut.classList.toggle("hidden", !signed);
+    }
     if (signed && document.getElementById("tab-tidal").classList.contains("active")) {
       loadTidalTab(tidalTab);
     }
@@ -1280,14 +1332,35 @@
     els.tidalAuthMsg.textContent = "Abrindo login oficial do TIDAL...";
     if (bridge) bridge.loginTidal();
   });
-  document.getElementById("btnTidalSignOut").addEventListener("click", () => {
-    if (bridge) bridge.logoutTidal();
-    els.tidalContentGrid.innerHTML = "";
-  });
+  if (els.btnSettingsTidalSignOut) {
+    els.btnSettingsTidalSignOut.addEventListener("click", () => {
+      if (bridge) bridge.logoutTidal();
+      els.tidalContentGrid.innerHTML = "";
+      openTab("tidal");
+    });
+  }
+
+  function updateTidalSearchClearBtn() {
+    if (!els.btnTidalSearchClear) return;
+    const hasVal = els.tidalSearchInput.value.trim().length > 0;
+    els.btnTidalSearchClear.classList.toggle("hidden", !hasVal);
+  }
+
+  function clearSearchToAlbums() {
+    els.tidalSearchInput.value = "";
+    updateTidalSearchClearBtn();
+    tidalTab = "albums";
+    document.querySelectorAll(".subtab-btn[data-tidal-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tidalTab === "albums");
+    });
+    loadTidalTab("albums");
+  }
 
   document.querySelectorAll(".subtab-btn[data-tidal-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       tidalTab = btn.dataset.tidalTab;
+      els.tidalSearchInput.value = "";
+      updateTidalSearchClearBtn();
       document.querySelectorAll(".subtab-btn[data-tidal-tab]").forEach((b) => b.classList.toggle("active", b === btn));
       loadTidalTab(tidalTab);
     });
@@ -1296,17 +1369,23 @@
   document.getElementById("btnTidalSearch").addEventListener("click", () => {
     const q = els.tidalSearchInput.value.trim();
     if (q) runTidalSearch(q);
+    else clearSearchToAlbums();
   });
+  els.tidalSearchInput.addEventListener("input", updateTidalSearchClearBtn);
   els.tidalSearchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const q = els.tidalSearchInput.value.trim();
       if (q) runTidalSearch(q);
+      else clearSearchToAlbums();
     }
   });
+  if (els.btnTidalSearchClear) {
+    els.btnTidalSearchClear.addEventListener("click", clearSearchToAlbums);
+  }
 
   function loadTidalTab(kind) {
     els.tidalStatus.textContent = "Carregando do TIDAL...";
-    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
     callTidal(kind).then((res) => {
       if (!res.ok) {
@@ -1326,8 +1405,9 @@
 
   function runTidalSearch(q) {
     els.tidalStatus.textContent = `Buscando "${q}" no TIDAL...`;
-    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
+    if (els.btnTidalSearchClear) els.btnTidalSearchClear.classList.remove("hidden");
     callTidal("search", q).then((res) => {
       if (!res.ok) {
         els.tidalStatus.textContent = res.error || "Erro na busca TIDAL.";
@@ -1339,32 +1419,35 @@
   }
 
   function renderTidalTracks(tracks, label, extraAlbums) {
-    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
-    els.tidalStatus.textContent = `${label} · ${tracks.length} faixas`;
+    const albumCount = Array.isArray(extraAlbums) ? extraAlbums.length : 0;
+    els.tidalStatus.textContent = albumCount > 0
+      ? `${label} · ${tracks.length} faixas · ${albumCount} álbuns`
+      : `${label} · ${tracks.length} faixas`;
     if (Array.isArray(extraAlbums) && extraAlbums.length > 0) {
-      extraAlbums.slice(0, 4).forEach((alb) => {
-        const row = document.createElement("div");
-        row.className = "tidal-track-row";
-        row.tabIndex = 0;
-        row.innerHTML = `<img class="tidal-track-thumb" src="${alb.coverUrl || ""}" /><div class="tidal-track-info"><div class="tidal-track-title">[Álbum] ${escapeHtml(alb.title)}</div><div class="tidal-track-sub">${escapeHtml(alb.artist)} · ${alb.trackCount || ""} faixas</div></div>`;
-        row.addEventListener("click", () => openTidalCollection("album", alb.id, alb.title));
-        row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection("album", alb.id, alb.title); });
-        els.tidalContentGrid.appendChild(row);
+      extraAlbums.slice(0, 8).forEach((alb) => {
+        const card = document.createElement("div");
+        card.className = "album-card";
+        card.tabIndex = 0;
+        card.innerHTML = `<div class="album-cover">${alb.coverUrl ? `<img src="${alb.coverUrl}" />` : "TIDAL"}<span class="tidal-kind-badge">ÁLBUM</span></div><div class="album-name">${escapeHtml(alb.title)}</div><div class="album-sub">${escapeHtml(alb.artist)}${alb.trackCount ? " · " + alb.trackCount + " fx" : ""}</div>`;
+        card.addEventListener("click", () => openTidalCollection("album", alb.id, alb.title));
+        card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection("album", alb.id, alb.title); });
+        els.tidalContentGrid.appendChild(card);
       });
     }
     tracks.forEach((t, idx) => {
-      const row = document.createElement("div");
-      row.className = "tidal-track-row";
-      row.tabIndex = 0;
-      row.innerHTML = `<img class="tidal-track-thumb" src="${t.artworkUrl || ""}" /><div class="tidal-track-info"><div class="tidal-track-title">${escapeHtml(t.title)}</div><div class="tidal-track-sub">${escapeHtml(t.artist)}${t.album ? " · " + escapeHtml(t.album) : ""}</div></div>`;
+      const card = document.createElement("div");
+      card.className = "album-card";
+      card.tabIndex = 0;
+      card.innerHTML = `<div class="album-cover">${t.artworkUrl ? `<img src="${t.artworkUrl}" />` : "TIDAL"}</div><div class="album-name">${escapeHtml(t.title)}</div><div class="album-sub">${escapeHtml(t.artist)}${t.album ? " · " + escapeHtml(t.album) : ""}</div>`;
       const playIt = () => {
         if (bridge) bridge.playTidalQueue(JSON.stringify(tracks), idx, label);
         openTab("player");
       };
-      row.addEventListener("click", playIt);
-      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playIt(); });
-      els.tidalContentGrid.appendChild(row);
+      card.addEventListener("click", playIt);
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playIt(); });
+      els.tidalContentGrid.appendChild(card);
     });
   }
 
