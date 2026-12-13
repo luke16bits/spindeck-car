@@ -295,6 +295,35 @@ body[data-ui-scale="xl"] {
   padding-left: 6px;
 }
 
+body:not([data-ui-scale="compact"]) .sleeve-panel {
+  justify-content: flex-start;
+  padding-top: 6px;
+  overflow: hidden;
+}
+body:not([data-ui-scale="compact"]) .sleeve-wrapper {
+  display: none;
+}
+body:not([data-ui-scale="compact"]) .queue-strip {
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 6px;
+  padding-right: 4px;
+}
+body:not([data-ui-scale="compact"]) .queue-chip {
+  max-width: 100%;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+
 .sleeve-top-block {
   display: flex;
   flex-direction: column;
@@ -430,7 +459,7 @@ body[data-ui-scale="xl"] {
   margin: 6px 0;
 }
 
-.sleeve-actions { display: flex; gap: 8px; }
+.sleeve-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .pill-action {
   background: rgba(255, 255, 255, 0.08);
@@ -2368,6 +2397,59 @@ body.perf-eco .room-photo-bg {
   text-align: center;
 }
 
+/* Scale Vitrola & Settings inner controls cleanly on normal / car / xl */
+body[data-ui-scale="normal"] .style-card h3,
+body[data-ui-scale="normal"] .setting-card h3 { font-size: 17px; }
+body[data-ui-scale="normal"] .chip-btn,
+body[data-ui-scale="normal"] .cat-tab-btn,
+body[data-ui-scale="normal"] .swatch-btn { font-size: 13.5px; padding: 10px 11px; min-height: 42px; }
+body[data-ui-scale="normal"] .room-card { height: 66px; font-size: 13.5px; }
+body[data-ui-scale="normal"] .mixer-row { grid-template-columns: 145px 1fr 48px; font-size: 14px; }
+
+body[data-ui-scale="car"] .style-card h3,
+body[data-ui-scale="car"] .setting-card h3 { font-size: 19px; }
+body[data-ui-scale="car"] .setting-card p { font-size: 14.5px; }
+body[data-ui-scale="car"] .action-btn { font-size: 15px; padding: 12px 18px; min-height: 46px; }
+body[data-ui-scale="car"] .chip-btn,
+body[data-ui-scale="car"] .cat-tab-btn,
+body[data-ui-scale="car"] .swatch-btn,
+body[data-ui-scale="car"] .slipmat-grid .chip-btn,
+body[data-ui-scale="car"] .slipmat-text-row .chip-btn,
+body[data-ui-scale="car"] .perf-btn-row .chip-btn,
+body[data-ui-scale="car"] .scale-btn-row .chip-btn {
+  font-size: 15px;
+  padding: 11px 12px;
+  min-height: 46px;
+}
+body[data-ui-scale="car"] .sw { width: 18px; height: 18px; }
+body[data-ui-scale="car"] .slipmat-input { font-size: 15px; padding: 11px 14px; min-height: 46px; }
+body[data-ui-scale="car"] .room-card { height: 76px; font-size: 15px; padding: 8px 12px; }
+body[data-ui-scale="car"] .mixer-row { grid-template-columns: 165px 1fr 54px; font-size: 15.5px; gap: 12px; min-height: 42px; }
+body[data-ui-scale="car"] .toggle-row { font-size: 15px; min-height: 38px; gap: 12px; }
+body[data-ui-scale="car"] .toggle-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); }
+
+body[data-ui-scale="xl"] .style-card h3,
+body[data-ui-scale="xl"] .setting-card h3 { font-size: 21px; }
+body[data-ui-scale="xl"] .setting-card p { font-size: 15.5px; }
+body[data-ui-scale="xl"] .action-btn { font-size: 16px; padding: 13px 20px; min-height: 50px; }
+body[data-ui-scale="xl"] .chip-btn,
+body[data-ui-scale="xl"] .cat-tab-btn,
+body[data-ui-scale="xl"] .swatch-btn,
+body[data-ui-scale="xl"] .slipmat-grid .chip-btn,
+body[data-ui-scale="xl"] .slipmat-text-row .chip-btn,
+body[data-ui-scale="xl"] .perf-btn-row .chip-btn,
+body[data-ui-scale="xl"] .scale-btn-row .chip-btn {
+  font-size: 16.5px;
+  padding: 12px 14px;
+  min-height: 50px;
+}
+body[data-ui-scale="xl"] .sw { width: 20px; height: 20px; }
+body[data-ui-scale="xl"] .slipmat-input { font-size: 16px; padding: 12px 14px; min-height: 50px; }
+body[data-ui-scale="xl"] .room-card { height: 84px; font-size: 16px; padding: 9px 13px; }
+body[data-ui-scale="xl"] .mixer-row { grid-template-columns: 180px 1fr 58px; font-size: 16.5px; gap: 12px; min-height: 46px; }
+body[data-ui-scale="xl"] .toggle-row { font-size: 16px; min-height: 42px; gap: 12px; }
+body[data-ui-scale="xl"] .toggle-row input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--accent); }
+
 /* Responsive tuning for 7-inch car head units (large finger targets + 1-col Vitrola + 4-col Grids) */
 @media (max-width: 1280px), (max-height: 760px) {
   .studio-frame { padding: 8px 10px; gap: 10px; }
@@ -2422,10 +2504,10 @@ body.perf-eco .room-photo-bg {
     --dock-play-icon: 38px;
     --dock-pill-font: 13.5px;
   }
-  .sleeve-panel { flex: 0 0 164px; gap: 5px; }
+  .sleeve-panel { flex: 0 0 182px; gap: 5px; }
   .sleeve-wrapper { width: 108px; height: 108px; }
   .track-title { font-size: 16px; }
-  .pill-action { padding: 8px 11px; min-height: 38px; font-size: 12px; }
+  .pill-action { padding: 6px 10px; min-height: 34px; font-size: 12px; white-space: nowrap; }
   .bottom-dock { padding: 0 9px; gap: 6px; }
   .dock-dimmer { flex: 0 0 68px; }
   .dock-label { display: none; }
