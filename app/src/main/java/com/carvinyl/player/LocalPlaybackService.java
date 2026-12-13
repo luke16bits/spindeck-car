@@ -145,6 +145,11 @@ public class LocalPlaybackService extends Service {
         autoAdvanceAlbum = enabled;
     }
 
+    public static boolean isServicePlaying() {
+        LocalPlaybackService svc = instance;
+        return svc != null && svc.isPlaying;
+    }
+
     public static void setPitch(float speed) {
         float clamped = Math.max(0.90f, Math.min(1.10f, speed));
         LocalPlaybackService svc = instance;
@@ -225,7 +230,8 @@ public class LocalPlaybackService extends Service {
             }
         });
         mediaSession.setActive(true);
-        handler.postDelayed(ticker, 600);
+        AmbientAudioEngine.initFromPrefs(this);
+        handler.postDelayed(ticker, 1000);
 
         if (pendingAlbum != null) {
             JSONObject a = pendingAlbum;
@@ -262,6 +268,8 @@ public class LocalPlaybackService extends Service {
             mediaSession.release();
         }
         abandonFocus();
+        AmbientAudioEngine.setPlaybackActive(this, false);
+        AmbientAudioEngine.releaseAll();
         if (instance == this) instance = null;
         super.onDestroy();
     }
@@ -623,6 +631,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void emitState() {
+        AmbientAudioEngine.setPlaybackActive(this, isPlaying);
         Listener l = uiListener;
         if (l != null) {
             l.onLocalPlaybackChanged(buildSnapshot());

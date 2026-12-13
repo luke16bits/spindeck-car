@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
         hideSystemUi();
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        AmbientAudioEngine.initFromPrefs(this);
         libraryManager = new LocalLibraryManager(this);
         tidalService = new TidalService(this);
 
@@ -98,6 +99,9 @@ public class MainActivity extends Activity {
         bgExecutor.shutdownNow();
         if (webView != null) {
             webView.destroy();
+        }
+        if (isFinishing() && !LocalPlaybackService.isServicePlaying()) {
+            AmbientAudioEngine.releaseAll();
         }
         super.onDestroy();
     }
@@ -477,6 +481,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setAutoAdvanceAlbum(boolean enabled) {
             LocalPlaybackService.setAutoAdvanceAlbum(enabled);
+        }
+
+        @JavascriptInterface
+        public void setAmbientMix(int cracklePct, int rainPct, int firePct, boolean previewCrackle) {
+            AmbientAudioEngine.setMixer(MainActivity.this, cracklePct, rainPct, firePct, previewCrackle);
         }
 
         @JavascriptInterface

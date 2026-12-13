@@ -1016,12 +1016,23 @@
     fSrc.start();
   }
 
+  let lastAmbientSyncSig = "";
   function updateAmbientAudio() {
+    const previewingCrackle = Date.now() < cracklePreviewUntil;
+    if (bridge && bridge.setAmbientMix) {
+      const sig = `${mix.crackle}|${mix.rain}|${mix.fire}|${previewingCrackle ? 1 : 0}`;
+      if (sig === lastAmbientSyncSig) return;
+      lastAmbientSyncSig = sig;
+      try {
+        bridge.setAmbientMix(mix.crackle, mix.rain, mix.fire, previewingCrackle);
+      } catch (e) {
+      }
+      return;
+    }
+
     const anyOn = mix.crackle > 0 || mix.rain > 0 || mix.fire > 0;
     const trackPlaying = !!(currentState && currentState.track && currentState.track.isPlaying);
-    const isLocal = currentState && currentState.activeKind === "local";
-    const previewingCrackle = Date.now() < cracklePreviewUntil;
-    const allowCrackle = mix.crackle > 0 && ((trackPlaying && (isLocal || ambientOnExternal)) || previewingCrackle);
+    const allowCrackle = mix.crackle > 0 && (trackPlaying || previewingCrackle);
     const allowRoom = mix.rain > 0 || mix.fire > 0;
 
     if (!anyOn || (!allowCrackle && !allowRoom)) {
@@ -1064,6 +1075,7 @@
   bindMixerSlider(els.mixCrackle, els.valCrackle, "crackle", "spindeck_mix_crackle");
   bindMixerSlider(els.mixRain, els.valRain, "rain", "spindeck_mix_rain");
   bindMixerSlider(els.mixFire, els.valFire, "fire", "spindeck_mix_fire");
+  updateAmbientAudio();
 
   els.chkAmbientExternal.checked = ambientOnExternal;
   els.chkAmbientExternal.addEventListener("change", () => {
