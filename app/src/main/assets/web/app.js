@@ -144,7 +144,10 @@
   let rainDrops = [];
   let canvasRaf = null;
   let adaptivePalette = ["#2b8058", "#0b2e1e", "#e5a352"];
-  let currentSideCount = 1;
+  const ARM_MIN_DEG = 12;
+  const ARM_MAX_DEG = 37;
+  let currentSideBounds = [0, 1];
+  let lastBoundSig = "0,1";
   let lastPlayedMeta = { albumId: "", side: "A" };
   let isFlippingNow = false;
   let needleDragging = false;
@@ -292,11 +295,16 @@
     const layout = document.body.getAttribute("data-layout") || "studio";
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    let scale = 1.0;
 
     if (layout === "pure") {
-      scale = Math.min(1.85, (vw - 24) / 640, (vh - 20) / 484);
-    } else if (els.turntableStage && els.turntableStage.clientWidth > 100 && els.turntableStage.clientHeight > 100) {
+      const coreScale = Math.max(0.55, Math.min(1.85, (vw - 56) / 640, (vh - 48) / 484));
+      document.documentElement.style.setProperty("--plinth-scale", "1");
+      document.documentElement.style.setProperty("--core-scale", coreScale.toFixed(3));
+      return;
+    }
+
+    let scale = 1.0;
+    if (els.turntableStage && els.turntableStage.clientWidth > 100 && els.turntableStage.clientHeight > 100) {
       const maxCap = layout === "center" ? 1.15 : 1.0;
       scale = Math.min(maxCap, (els.turntableStage.clientWidth - 10) / 640, (els.turntableStage.clientHeight - 10) / 484);
     } else {
@@ -304,6 +312,7 @@
     }
     scale = Math.max(0.52, scale);
     document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
+    document.documentElement.style.setProperty("--core-scale", "1");
   }
   window.addEventListener("resize", fitStageLayout);
 
@@ -458,7 +467,7 @@
     ctx.restore();
   }
 
-  function drawVinylToCanvas(canvas, vinyl, sideTrackCount) {
+  function drawVinylToCanvas(canvas, vinyl, sideBounds) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const size = canvas.width;
@@ -599,11 +608,11 @@
       drawMarbleSwirls(ctx, cx, cy, R, rand, [c3, c1, c2, "rgba(255,255,255,0.34)", "rgba(0,0,0,0.42)"], 78);
     }
 
-    // Fine concentric microgrooves baked once into canvas (keeps runtime rotation at smooth 60fps!)
+    // Fine concentric microgrooves baked once into canvas (leaving clean dead-wax near center label)
     const isClearPressing = vinyl === "clear" || vinyl === "clear-splatter" || vinyl === "clear-purple" || vinyl === "coke-clear" || vinyl === "clear-amber";
-    const grooveCount = 104;
+    const grooveCount = 96;
     for (let g = 0; g < grooveCount; g++) {
-      const gr = R * (0.37 + (g / grooveCount) * 0.57);
+      const gr = R * (0.46 + (g / grooveCount) * 0.485);
       ctx.beginPath();
       ctx.arc(cx, cy, gr, 0, Math.PI * 2);
       ctx.strokeStyle = g % 2 === 0
@@ -613,31 +622,29 @@
       ctx.stroke();
     }
 
-    // Physical track lead-out bands matching songs on the active side
-    const bands = Math.max(1, Math.min(16, sideTrackCount || 1));
-    if (bands > 1) {
-      for (let k = 1; k < bands; k++) {
-        const ringR = R * (0.91 - (k / bands) * 0.49);
-        ctx.beginPath();
-        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-        ctx.strokeStyle = isClearPressing ? "rgba(0, 0, 0, 0.24)" : "rgba(0, 0, 0, 0.46)";
-        ctx.lineWidth = Math.max(2, size * 0.0055);
-        ctx.stroke();
+    // Physical track lead-out bands matching exact song durations & needle positions (0.93R -> 0.49R)
+    const bounds = Array.isArray(sideBounds) && sideBounds.length >= 2 ? sideBounds : [0, 1];
+    for (let k = 1; k < bounds.length - 1; k++) {
+      const ringR = R * (0.93 - bounds[k] * 0.44);
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = isClearPressing ? "rgba(0, 0, 0, 0.24)" : "rgba(0, 0, 0, 0.48)";
+      ctx.lineWidth = Math.max(2, size * 0.0052);
+      ctx.stroke();
 
-        ctx.beginPath();
-        ctx.arc(cx, cy, ringR - size * 0.003, 0, Math.PI * 2);
-        ctx.strokeStyle = isClearPressing ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.09)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR - size * 0.003, 0, Math.PI * 2);
+      ctx.strokeStyle = isClearPressing ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.09)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     ctx.restore();
   }
 
   function renderVinylTexture(vinyl) {
-    drawVinylToCanvas(els.vinylCanvas, vinyl, currentSideCount);
-    drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideCount);
+    drawVinylToCanvas(els.vinylCanvas, vinyl, currentSideBounds);
+    drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideBounds);
   }
 
   function setVinylCategory(cat) {
@@ -1336,30 +1343,49 @@
     };
   }
 
-  function animateFlipVisual(nextSideLabel, redrawCount) {
+  function getSideBounds(tracks, meta) {
+    if (!meta || meta.sideCount <= 0 || !Array.isArray(tracks)) return [0, 1];
+    const weights = [];
+    let totalW = 0;
+    for (let i = 0; i < meta.sideCount; i++) {
+      const t = tracks[meta.sideStart + i];
+      const w = t && Number(t.duration) > 10 ? Number(t.duration) : 180;
+      weights.push(w);
+      totalW += w;
+    }
+    const bounds = [0];
+    let acc = 0;
+    for (let i = 0; i < weights.length; i++) {
+      acc += weights[i] / totalW;
+      bounds.push(Math.min(1, acc));
+    }
+    bounds[bounds.length - 1] = 1;
+    return bounds;
+  }
+
+  function animateFlipVisual(nextSideLabel, nextBounds) {
     if (!els.platterFlipWrap || isFlippingNow) return;
     isFlippingNow = true;
     els.tonearm.style.transform = "";
     els.tonearm.classList.remove("engaged");
     els.tonearm.classList.add("resting");
-    if (els.platterWell) els.platterWell.classList.add("flip-active");
     els.platterFlipWrap.classList.remove("flipping");
     void els.platterFlipWrap.offsetWidth;
     els.platterFlipWrap.classList.add("flipping");
     showDeckToast("Virando vinil · Lado " + nextSideLabel);
     setTimeout(() => {
-      if (typeof redrawCount === "number" && redrawCount > 0) {
-        currentSideCount = redrawCount;
+      if (Array.isArray(nextBounds) && nextBounds.length >= 2) {
+        currentSideBounds = nextBounds;
+        lastBoundSig = nextBounds.map((x) => x.toFixed(3)).join(",");
         renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
       }
       if (els.labelSideBadge) els.labelSideBadge.textContent = "SIDE " + nextSideLabel;
     }, 350);
     setTimeout(() => {
       els.platterFlipWrap.classList.remove("flipping");
-      if (els.platterWell) els.platterWell.classList.remove("flip-active");
       isFlippingNow = false;
       if (currentState) applyState(currentState);
-    }, 760);
+    }, 740);
   }
 
   function flipVinylSide() {
@@ -1368,9 +1394,10 @@
     const meta = getSideMeta(track.tracks, track.trackIndex || 0);
     const targetSide = meta.side === "A" ? "B" : "A";
     const targetIdx = targetSide === "B" ? meta.split : 0;
-    const nextSideCount = targetSide === "B" ? (track.tracks.length - meta.split) : meta.split;
+    const nextMeta = getSideMeta(track.tracks, targetIdx);
+    const nextBounds = getSideBounds(track.tracks, nextMeta);
     lastPlayedMeta = { albumId: track.albumId || "", side: targetSide };
-    animateFlipVisual(targetSide, nextSideCount);
+    animateFlipVisual(targetSide, nextBounds);
     setTimeout(() => {
       if (!bridge) return;
       const targetTrack = track.tracks[targetIdx];
@@ -1385,7 +1412,7 @@
   // Interactive Tonearm Dragging (drag needle across grooves, or drag back to pivot to cancel!)
   function initTonearmDrag() {
     const grab = els.tonearmGrab;
-    const plinth = document.getElementById("plinth");
+    const plinth = document.getElementById("plinthCore") || document.getElementById("plinth");
     if (!grab || !plinth) return;
 
     let dragStartX = 0;
@@ -1417,7 +1444,7 @@
       if (els.needleHud) els.needleHud.classList.remove("cancel");
 
       const ptrAngle = Math.atan2(vy, vx) * (180 / Math.PI);
-      const rotDeg = Math.max(-10, Math.min(47, ptrAngle - 99.83));
+      const rotDeg = Math.max(-10, Math.min(ARM_MAX_DEG + 1, ptrAngle - 99.83));
       els.tonearm.style.transform = "rotate(" + rotDeg.toFixed(2) + "deg)";
 
       const track = currentState && currentState.track ? currentState.track : null;
@@ -1431,12 +1458,19 @@
         return;
       }
 
-      const scrubFrac = Math.max(0, Math.min(0.996, (rotDeg - 12) / 34));
+      const scrubFrac = Math.max(0, Math.min(0.996, (rotDeg - ARM_MIN_DEG) / (ARM_MAX_DEG - ARM_MIN_DEG)));
       if (tracks.length > 0 && currentState && currentState.activeKind === "local") {
         const meta = getSideMeta(tracks, track.trackIndex || 0);
-        const exact = scrubFrac * meta.sideCount;
-        const inSide = Math.min(meta.sideCount - 1, Math.max(0, Math.floor(exact)));
-        const trackFrac = exact - inSide;
+        const bounds = getSideBounds(tracks, meta);
+        let inSide = meta.sideCount - 1;
+        for (let k = 0; k < bounds.length - 1; k++) {
+          if (scrubFrac >= bounds[k] && scrubFrac < bounds[k + 1]) {
+            inSide = k;
+            break;
+          }
+        }
+        const span = Math.max(0.001, bounds[inSide + 1] - bounds[inSide]);
+        const trackFrac = Math.max(0, Math.min(0.995, (scrubFrac - bounds[inSide]) / span));
         const absIdx = meta.sideStart + inSide;
         const target = tracks[absIdx] || track;
         const dur = Number(target.duration) || (absIdx === track.trackIndex ? Number(track.duration) : 0) || 0;
@@ -1641,11 +1675,13 @@
       const hasMulti = state.activeKind === "local" && Array.isArray(track.tracks) && track.tracks.length > 0;
       if (hasMulti) {
         const meta = getSideMeta(track.tracks, track.trackIndex || 0);
+        const bounds = getSideBounds(track.tracks, meta);
+        const bSig = bounds.map((x) => x.toFixed(3)).join(",");
         const albId = track.albumId || track.album || "";
 
         if (lastPlayedMeta.albumId && lastPlayedMeta.albumId === albId && lastPlayedMeta.side !== meta.side && !isFlippingNow) {
           lastPlayedMeta = { albumId: albId, side: meta.side };
-          animateFlipVisual(meta.side, meta.sideCount);
+          animateFlipVisual(meta.side, bounds);
         } else {
           if (lastPlayedMeta.albumId && lastPlayedMeta.albumId !== albId && track.album) {
             showDeckToast("Disco no prato: " + track.album);
@@ -1653,13 +1689,16 @@
           lastPlayedMeta = { albumId: albId, side: meta.side };
         }
 
-        if (meta.sideCount !== currentSideCount) {
-          currentSideCount = meta.sideCount;
+        if (bSig !== lastBoundSig) {
+          currentSideBounds = bounds;
+          lastBoundSig = bSig;
           renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
         }
 
         const trackFrac = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0;
-        sideFracForArm = meta.sideCount > 0 ? (meta.sideIndex + trackFrac) / meta.sideCount : 0;
+        const bStart = bounds[meta.sideIndex] || 0;
+        const bEnd = bounds[meta.sideIndex + 1] || 1;
+        sideFracForArm = bStart + trackFrac * (bEnd - bStart);
 
         els.trackCounterRow.classList.remove("hidden");
         els.trackCounterText.textContent = meta.canFlip
@@ -1685,9 +1724,10 @@
           els.lyricsAlbumSub.textContent = (track.album || "") + (meta.canFlip ? ` · Side ${meta.side}` : "");
         }
       } else {
-        sideFracForArm = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0.15;
-        if (currentSideCount !== 1) {
-          currentSideCount = 1;
+        sideFracForArm = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0.12;
+        if (lastBoundSig !== "0,1") {
+          currentSideBounds = [0, 1];
+          lastBoundSig = "0,1";
           renderVinylTexture(document.body.getAttribute("data-vinyl") || "emerald");
         }
         els.trackCounterRow.classList.add("hidden");
@@ -1729,7 +1769,7 @@
 
     if (!needleDragging) {
       if (isPlaying && !isFlippingNow) {
-        const armDeg = 12 + sideFracForArm * 34;
+        const armDeg = ARM_MIN_DEG + sideFracForArm * (ARM_MAX_DEG - ARM_MIN_DEG);
         els.tonearm.classList.add("engaged");
         els.tonearm.classList.remove("resting");
         els.tonearm.style.transform = "rotate(" + armDeg.toFixed(2) + "deg)";

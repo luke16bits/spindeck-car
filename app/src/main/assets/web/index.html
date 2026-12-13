@@ -74,7 +74,6 @@
     <div class="stage-column">
       <!-- TAB: DECK (Player) -->
       <main id="tab-player" class="tab-view active deck-stage">
-        <div class="pure-chassis-bg"></div>
         <div id="updateToastBanner" class="update-toast hidden">
           <span id="updateToastText">Nova versão disponível</span>
           <button id="btnBannerInstallUpdate" class="mini-action">Atualizar</button>
@@ -150,9 +149,9 @@
             <div id="needleHud" class="needle-hud hidden">Arraste a agulha</div>
             <div id="deckToast" class="deck-toast hidden"></div>
 
-            <div class="platter-well">
-              <div class="strobe-dots-ring"></div>
-              <div id="platterFlipWrap" class="platter-flip-wrap">
+            <div id="plinthCore" class="plinth-core">
+              <div class="platter-well">
+                <div class="strobe-dots-ring"></div>
                 <div class="platter-rim">
                   <div id="slipmatLayer" class="slipmat-layer" data-slipmat="charcoal">
                     <div class="slipmat-ring"></div>
@@ -166,68 +165,70 @@
                     </svg>
                     <span id="slipmatTextView" class="slipmat-text hidden">SPINDECK HI-FI</span>
                   </div>
-                  <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
-                    <canvas id="vinylCanvas" class="vinyl-canvas" width="760" height="760"></canvas>
-                    <div class="vinyl-label">
-                      <img id="labelArt" src="" alt="" />
-                      <div id="labelFallback" class="label-fallback">
-                        <span class="label-brand">SPINDECK</span>
-                        <span class="label-rpm" id="labelRpmText">33⅓</span>
+                  <div id="platterFlipWrap" class="platter-flip-wrap">
+                    <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
+                      <canvas id="vinylCanvas" class="vinyl-canvas" width="760" height="760"></canvas>
+                      <div class="vinyl-label">
+                        <img id="labelArt" src="" alt="" />
+                        <div id="labelFallback" class="label-fallback">
+                          <span class="label-brand">SPINDECK</span>
+                          <span class="label-rpm" id="labelRpmText">33⅓</span>
+                        </div>
+                        <span id="labelSideBadge" class="label-side-badge">SIDE A</span>
+                        <div class="label-press-ring"></div>
+                        <div class="spindle"></div>
                       </div>
-                      <span id="labelSideBadge" class="label-side-badge">SIDE A</span>
-                      <div class="label-press-ring"></div>
-                      <div class="spindle"></div>
                     </div>
                   </div>
                   <div class="vinyl-sheen"></div>
                 </div>
               </div>
-            </div>
 
-            <div class="strobe-emitter">
-              <div id="strobeDot" class="strobe-led"></div>
-            </div>
-
-            <!-- S-Shaped Interactive Tonearm -->
-            <div id="tonearm" class="tonearm resting">
-              <div id="tonearmGrab" class="tonearm-grab" title="Arraste a agulha pela vitrola"></div>
-              <svg class="tonearm-svg" viewBox="0 0 130 330" width="130" height="330">
-                <defs>
-                  <linearGradient id="armMetal" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#6e737c"/>
-                    <stop offset="38%" stop-color="#e2e6ed"/>
-                    <stop offset="70%" stop-color="#9aa0aa"/>
-                    <stop offset="100%" stop-color="#53575f"/>
-                  </linearGradient>
-                  <radialGradient id="gimbalBase" cx="42%" cy="38%">
-                    <stop offset="0%" stop-color="#43474f"/>
-                    <stop offset="70%" stop-color="#1b1d21"/>
-                    <stop offset="100%" stop-color="#0d0e11"/>
-                  </radialGradient>
-                </defs>
-                <rect x="64" y="8" width="24" height="26" rx="4" fill="#2c2f36" stroke="#5c626d" stroke-width="1.5"/>
-                <circle cx="76" cy="54" r="30" fill="url(#gimbalBase)" stroke="#4c515b" stroke-width="1.5"/>
-                <circle cx="76" cy="54" r="19" fill="#23262c" stroke="#6c7380" stroke-width="1.2"/>
-                <circle cx="76" cy="54" r="8" fill="#131418"/>
-                <path d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="9" stroke-linecap="round" transform="translate(4,6)"/>
-                <path d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="url(#armMetal)" stroke-width="6.5" stroke-linecap="round"/>
-                <g transform="translate(51, 250) rotate(26)">
-                  <rect x="-8" y="0" width="16" height="36" rx="3" fill="#1b1d22" stroke="#6d737f" stroke-width="1.3"/>
-                  <path d="M 8 10 L 17 13" stroke="#cfd4dc" stroke-width="2.2" stroke-linecap="round"/>
-                  <rect x="-5" y="28" width="10" height="8" rx="1.5" fill="#e08335"/>
-                </g>
-              </svg>
-            </div>
-
-            <!-- Interactive Pitch Fader (±10%, double tap resets to 0%) -->
-            <div class="pitch-fader" title="Arraste para alterar o Pitch (duplo toque zera)">
-              <div id="pitchTrack" class="pitch-track">
-                <div class="pitch-ticks"></div>
-                <div id="pitchThumb" class="pitch-thumb" style="top: 52px;">
-                  <span id="pitchLed" class="pitch-led quartz"></span>
-                </div>
+              <div class="strobe-emitter">
+                <div id="strobeDot" class="strobe-led"></div>
               </div>
-              <span id="pitchValueLabel" class="pitch-label">PITCH 0%</span>
+
+              <!-- S-Shaped Interactive Tonearm -->
+              <div id="tonearm" class="tonearm resting">
+                <div id="tonearmGrab" class="tonearm-grab" title="Arraste a agulha pela vitrola"></div>
+                <svg class="tonearm-svg" viewBox="0 0 130 330" width="130" height="330">
+                  <defs>
+                    <linearGradient id="armMetal" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#6e737c"/>
+                      <stop offset="38%" stop-color="#e2e6ed"/>
+                      <stop offset="70%" stop-color="#9aa0aa"/>
+                      <stop offset="100%" stop-color="#53575f"/>
+                    </linearGradient>
+                    <radialGradient id="gimbalBase" cx="42%" cy="38%">
+                      <stop offset="0%" stop-color="#43474f"/>
+                      <stop offset="70%" stop-color="#1b1d21"/>
+                      <stop offset="100%" stop-color="#0d0e11"/>
+                    </radialGradient>
+                  </defs>
+                  <rect x="64" y="8" width="24" height="26" rx="4" fill="#2c2f36" stroke="#5c626d" stroke-width="1.5"/>
+                  <circle cx="76" cy="54" r="30" fill="url(#gimbalBase)" stroke="#4c515b" stroke-width="1.5"/>
+                  <circle cx="76" cy="54" r="19" fill="#23262c" stroke="#6c7380" stroke-width="1.2"/>
+                  <circle cx="76" cy="54" r="8" fill="#131418"/>
+                  <path d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="9" stroke-linecap="round" transform="translate(4,6)"/>
+                  <path d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="url(#armMetal)" stroke-width="6.5" stroke-linecap="round"/>
+                  <g transform="translate(51, 250) rotate(26)">
+                    <rect x="-8" y="0" width="16" height="36" rx="3" fill="#1b1d22" stroke="#6d737f" stroke-width="1.3"/>
+                    <path d="M 8 10 L 17 13" stroke="#cfd4dc" stroke-width="2.2" stroke-linecap="round"/>
+                    <rect x="-5" y="28" width="10" height="8" rx="1.5" fill="#e08335"/>
+                  </g>
+                </svg>
+              </div>
+
+              <!-- Interactive Pitch Fader (±10%, double tap resets to 0%) -->
+              <div class="pitch-fader" title="Arraste para alterar o Pitch (duplo toque zera)">
+                <div id="pitchTrack" class="pitch-track">
+                  <div class="pitch-ticks"></div>
+                  <div id="pitchThumb" class="pitch-thumb" style="top: 52px;">
+                    <span id="pitchLed" class="pitch-led quartz"></span>
+                  </div>
+                </div>
+                <span id="pitchValueLabel" class="pitch-label">PITCH 0%</span>
+              </div>
             </div>
 
             <div class="chassis-bl">
