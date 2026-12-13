@@ -548,13 +548,6 @@ body[data-chassis="smoked"] .plinth {
   border-color: rgba(190, 205, 225, 0.16);
 }
 
-body[data-chassis="oxblood"] .plinth {
-  background:
-    radial-gradient(ellipse 65% 55% at 32% 22%, rgba(182, 58, 70, 0.22), transparent 58%),
-    linear-gradient(158deg, #49171c 0%, #2b0c10 55%, #170507 100%);
-  border-color: rgba(235, 130, 140, 0.18);
-}
-
 body[data-chassis="silver"] .plinth {
   background:
     radial-gradient(ellipse 70% 60% at 30% 20%, rgba(255, 255, 255, 0.26), transparent 58%),
@@ -562,13 +555,221 @@ body[data-chassis="silver"] .plinth {
   border-color: rgba(255, 255, 255, 0.48);
 }
 
+/* 1. CROWLEY (Branco fosco minimalista + braço reto preto + botões circulares na direita) */
+body[data-chassis="crowley"] .plinth {
+  background:
+    radial-gradient(ellipse 65% 55% at 28% 22%, rgba(255, 255, 255, 0.48), transparent 58%),
+    linear-gradient(158deg, #f1eee7 0%, #dedad0 56%, #c8c3b8 100%);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+body[data-chassis="crowley"] .chassis-bl {
+  left: auto;
+  right: 22px;
+  bottom: 24px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+body[data-chassis="crowley"] .chassis-bl .hw-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  background: radial-gradient(circle at 38% 32%, #3a3d45, #141519 75%);
+  border-color: rgba(0, 0, 0, 0.45);
+  color: #f3f1ec;
+}
+body[data-chassis="crowley"] .pitch-fader {
+  right: auto;
+  left: 20px;
+  bottom: 22px;
+}
+
+/* 2. TORA NATURAL (Madeira orgânica recortada + fundo aparece ao redor) */
+body[data-chassis="timber"] .plinth,
+body[data-chassis="prism"] .plinth {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+body[data-chassis="timber"] .plinth-top-bevel,
+body[data-chassis="prism"] .plinth-top-bevel {
+  display: none;
+}
+body[data-chassis="timber"] .timber-slab-svg,
+body[data-chassis="prism"] .prism-plinth-svg,
+body[data-chassis="belt"] .belt-drive-svg {
+  display: block;
+}
+body[data-chassis="timber"] .chassis-bl {
+  left: auto;
+  right: 28px;
+  bottom: 42px;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+body[data-chassis="timber"] .pitch-fader {
+  right: auto;
+  left: 28px;
+  bottom: 46px;
+}
+body[data-chassis="timber"] .chassis-tl {
+  top: 44px;
+  left: 52px;
+}
+
+/* 3. MOTOR BELT (Vermelho hi-fi + polia e correia expostas + barra branca frontal) */
+body[data-chassis="belt"] .plinth {
+  background:
+    radial-gradient(ellipse 65% 55% at 30% 22%, rgba(255, 110, 110, 0.25), transparent 58%),
+    linear-gradient(158deg, #dc2b2b 0%, #b51818 55%, #820c0c 100%);
+  border-color: rgba(255, 160, 160, 0.35);
+}
+body[data-chassis="belt"] .chassis-bl {
+  background: linear-gradient(180deg, #f3f0ea, #d8d3c9);
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+body[data-chassis="belt"] .chassis-tl {
+  left: 84px;
+  top: 18px;
+}
+
+/* Hide strobe LED tower on clean analog/belt decks where left pitch/slab sits cleanly */
+body[data-chassis="crowley"] .strobe-emitter,
+body[data-chassis="timber"] .strobe-emitter,
+body[data-chassis="belt"] .strobe-emitter,
+body[data-chassis="prism"] .strobe-emitter {
+  display: none;
+}
+
+body[data-chassis="crowley"] .chassis-bl,
+body[data-chassis="timber"] .chassis-bl,
+body[data-chassis="nakay"] .chassis-bl,
+body[data-chassis="prism"] .chassis-bl,
+body[data-chassis="belt"] .chassis-bl,
+.chassis-brand-l,
+.chassis-brand-r {
+  z-index: 5;
+}
+
+/* 4. NAKAY (Metal champanhe vintage + pitch na esquerda + seletores metálicos na direita) */
+body[data-chassis="nakay"] .plinth {
+  background:
+    radial-gradient(ellipse 70% 60% at 32% 24%, rgba(255, 252, 238, 0.24), transparent 60%),
+    linear-gradient(158deg, #cbc8b9 0%, #a5a192 54%, #827e70 100%);
+  border-color: rgba(255, 252, 240, 0.5);
+}
+body[data-chassis="nakay"] .pitch-fader {
+  right: auto;
+  left: 22px;
+  bottom: 24px;
+  background: rgba(235, 232, 222, 0.38);
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(40, 38, 32, 0.24);
+}
+body[data-chassis="nakay"] .chassis-bl {
+  left: auto;
+  right: 20px;
+  bottom: 24px;
+}
+body[data-chassis="nakay"] .chassis-bl .hw-btn {
+  background: linear-gradient(145deg, #eceae2, #9b988d);
+  color: #1c1b18;
+  border-color: rgba(40, 38, 32, 0.4);
+}
+body[data-chassis="nakay"] .chassis-bl .hw-btn.speed.active {
+  color: #a84805;
+  border-color: #c96214;
+}
+
+/* 5. PRISMÁTICA (Triângulo acrílico preto + arco-íris esq->dir clicável LED + fundo visível) */
+body[data-chassis="prism"] .chassis-tl {
+  top: 44px;
+  left: 96px;
+}
+body[data-chassis="prism"] .chassis-bl {
+  left: 96px;
+  bottom: 38px;
+}
+body[data-chassis="prism"] .pitch-fader {
+  right: 28px;
+  bottom: 34px;
+}
+.prism-rainbow-btn .rainbow-glow-shape {
+  transition: filter 0.3s ease, opacity 0.3s ease;
+}
+.plinth.rainbow-lit .prism-rainbow-btn .rainbow-glow-shape {
+  opacity: 1 !important;
+  filter: drop-shadow(0 0 18px rgba(255, 130, 50, 0.9)) drop-shadow(0 0 28px rgba(80, 175, 255, 0.75)) brightness(1.32);
+}
+.plinth.rainbow-lit .prism-edge-neon {
+  filter: drop-shadow(0 0 10px #5eead4);
+}
+
+/* Straight Matte Black / Clear Acrylic Tonearm variants */
+.timber-slab-svg,
+.prism-plinth-svg,
+.belt-drive-svg {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+.plinth-core > *:not(.timber-slab-svg):not(.prism-plinth-svg):not(.belt-drive-svg) {
+  z-index: 2;
+}
+.arm-shadow-straight, .arm-tube-straight { display: none; }
+body[data-chassis="crowley"] .arm-shadow-s,
+body[data-chassis="crowley"] .arm-tube-s,
+body[data-chassis="timber"] .arm-shadow-s,
+body[data-chassis="timber"] .arm-tube-s,
+body[data-chassis="belt"] .arm-shadow-s,
+body[data-chassis="belt"] .arm-tube-s,
+body[data-chassis="prism"] .arm-shadow-s,
+body[data-chassis="prism"] .arm-tube-s { display: none; }
+body[data-chassis="crowley"] .arm-shadow-straight,
+body[data-chassis="crowley"] .arm-tube-straight,
+body[data-chassis="timber"] .arm-shadow-straight,
+body[data-chassis="timber"] .arm-tube-straight,
+body[data-chassis="belt"] .arm-shadow-straight,
+body[data-chassis="belt"] .arm-tube-straight,
+body[data-chassis="prism"] .arm-shadow-straight,
+body[data-chassis="prism"] .arm-tube-straight { display: block; }
+body[data-chassis="prism"] .arm-tube-straight {
+  stroke: rgba(215, 232, 250, 0.78);
+}
+
+.plinth.playing-spin .motor-pulley-head {
+  transform-origin: 38px 92px;
+  animation: pulleySpin 0.9s linear infinite;
+}
+@keyframes pulleySpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 body[data-chassis="silver"] .chassis-brand-l,
 body[data-chassis="silver"] .chassis-brand-r,
 body[data-chassis="silver"] .pitch-label,
-body[data-chassis="porcelain"] .chassis-brand-l,
-body[data-chassis="porcelain"] .chassis-brand-r,
-body[data-chassis="porcelain"] .pitch-label {
-  color: rgba(20, 18, 16, 0.55);
+body[data-chassis="crowley"] .chassis-brand-l,
+body[data-chassis="crowley"] .chassis-brand-r,
+body[data-chassis="crowley"] .pitch-label,
+body[data-chassis="nakay"] .chassis-brand-l,
+body[data-chassis="nakay"] .chassis-brand-r,
+body[data-chassis="nakay"] .pitch-label {
+  color: rgba(20, 18, 16, 0.58);
 }
 
 .plinth-top-bevel {
@@ -583,6 +784,7 @@ body[data-chassis="porcelain"] .pitch-label {
   position: absolute;
   top: 20px;
   left: 22px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 12px;

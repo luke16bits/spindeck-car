@@ -283,12 +283,38 @@
     }
     updateAmbientCanvasState();
   }
+  const CHASSIS_LABELS = {
+    graphite: "GRAPHITE",
+    silver: "STUDIO SILVER",
+    walnut: "WALNUT",
+    crowley: "CROWLEY",
+    timber: "TORA NATURAL",
+    belt: "MOTOR BELT",
+    nakay: "NAKAY AP-307",
+    prism: "PRISMÁTICA",
+    smoked: "SMOKED"
+  };
+
   function setChassis(chassis) {
+    if (chassis === "oxblood" || chassis === "porcelain") chassis = "graphite";
     document.body.setAttribute("data-chassis", chassis);
     localStorage.setItem("spindeck_chassis", chassis);
-    els.chassisLabel.textContent = chassis.toUpperCase();
+    els.chassisLabel.textContent = CHASSIS_LABELS[chassis] || chassis.toUpperCase();
     document.querySelectorAll("[data-set-chassis]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setChassis === chassis);
+    });
+  }
+
+  const prismRainbowHit = document.getElementById("prismRainbowHit");
+  const plinthEl = document.getElementById("plinth");
+  let prismLedOn = localStorage.getItem("spindeck_prism_led") !== "0";
+  if (plinthEl) plinthEl.classList.toggle("rainbow-lit", prismLedOn);
+  if (prismRainbowHit && plinthEl) {
+    prismRainbowHit.addEventListener("click", (e) => {
+      e.stopPropagation();
+      prismLedOn = !prismLedOn;
+      localStorage.setItem("spindeck_prism_led", prismLedOn ? "1" : "0");
+      plinthEl.classList.toggle("rainbow-lit", prismLedOn);
     });
   }
   function fitStageLayout() {
@@ -1762,6 +1788,7 @@
 
     els.vinylDisc.classList.toggle("playing", isPlaying && !isFlippingNow);
     els.vinylDisc.classList.toggle("paused", !isPlaying || isFlippingNow);
+    if (plinthEl) plinthEl.classList.toggle("playing-spin", isPlaying);
     if (els.lyricsFloatingDisc) {
       els.lyricsFloatingDisc.classList.toggle("playing", isPlaying);
       els.lyricsFloatingDisc.classList.toggle("paused", !isPlaying);
