@@ -1,0 +1,679 @@
+package com.carvinyl.player;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class LocalPlaybackService extends Service {
+
+    public interface Listener {
+        void onLocalPlaybackChanged(JSONObject state);
+    }
+
+    private static final String TAG = "SpinDeckPlayback";
+    private static final String CHANNEL_ID = "spindeck_playback";
+    private static final int NOTIF_ID = 4701;
+
+    private static volatile LocalPlaybackService instance;
+    private static volatile Listener uiListener;
+
+    private MediaPlayer player;
+    private ParcelFileDescriptor activePfd;
+    private MediaSession mediaSession;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
+    private TidalService tidalService;
+    private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private JSONObject currentAlbum;
+    private JSONArray currentTracks = new JSONArray();
+    private int currentIndex = 0;
+    private int loadGeneration = 0;
+    private boolean isPlaying = false;
+    private boolean isPrepared = false;
+    private float pitchFactor = 1.0f;
+    private String lastError = "";
+    private String currentCoverUrl = "";
+    private String sourceLabel = "Local SD";
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (isPlaying && player != null && isPrepared) {
+                emitState();
+            }
+            handler.postDelayed(this, 600);
+        }
+    };
+
+    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            pauseInternal();
+        } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            if (player != null && isPrepared) {
+                try {
+                    player.setVolume(0.25f, 0.25f);
+                } catch (Exception ignored) {
+                }
+            }
+        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+            if (player != null && isPrepared) {
+                try {
+                    player.setVolume(1.0f, 1.0f);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    };
+
+    public static void setUiListener(Listener listener) {
+        uiListener = listener;
+        LocalPlaybackService svc = instance;
+        if (svc != null && listener != null) {
+            svc.handler.post(svc::emitState);
+        }
+    }
+
+    public static JSONObject getSnapshot() {
+        LocalPlaybackService svc = instance;
+        return svc != null ? svc.buildSnapshot() : emptySnapshot();
+    }
+
+    public static float getPitchFactor() {
+        LocalPlaybackService svc = instance;
+        return svc != null ? svc.pitchFactor : 1.0f;
+    }
+
+    public static void playAlbum(Context ctx, JSONObject album, int trackIndex, String coverDataUrl, String label) {
+        Intent i = new Intent(ctx, LocalPlaybackService.class);
+        if (Build.VERSION.SDK_INT >= 26) {
+            ctx.startForegroundService(i);
+        } else {
+            ctx.startService(i);
+        }
+        LocalPlaybackService svc = instance;
+        if (svc != null) {
+            svc.handler.post(() -> svc.startAlbum(album, trackIndex, coverDataUrl, label));
+        } else {
+            pendingAlbum = album;
+            pendingIndex = trackIndex;
+            pendingCover = coverDataUrl;
+            pendingLabel = label;
+        }
+    }
+
+    public static void setPitch(float speed) {
+        float clamped = Math.max(0.90f, Math.min(1.10f, speed));
+        LocalPlaybackService svc = instance;
+        if (svc != null) {
+            svc.handler.post(() -> svc.applyPitch(clamped));
+        }
+    }
+
+    public static void control(String action, double seekSeconds) {
+        LocalPlaybackService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(() -> {
+            switch (action) {
+                case "playPause":
+                    svc.togglePlayPause();
+                    break;
+                case "next":
+                    svc.nextTrack();
+                    break;
+                case "prev":
+                    svc.prevTrack();
+                    break;
+                case "seek":
+                    svc.seekToMs(Math.round(seekSeconds * 1000.0));
+                    break;
+                case "stop":
+                    svc.stopLocal();
+                    break;
+            }
+        });
+    }
+
+    private static JSONObject pendingAlbum;
+    private static int pendingIndex = 0;
+    private static String pendingCover = "";
+    private static String pendingLabel = "Local SD";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        tidalService = new TidalService(this);
+        createChannel();
+
+        mediaSession = new MediaSession(this, "SpinDeckLocal");
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPlay() {
+                resumeInternal();
+            }
+
+            @Override
+            public void onPause() {
+                pauseInternal();
+            }
+
+            @Override
+            public void onSkipToNext() {
+                nextTrack();
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                prevTrack();
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                seekToMs(pos);
+            }
+
+            @Override
+            public void onStop() {
+                stopLocal();
+            }
+        });
+        mediaSession.setActive(true);
+        handler.postDelayed(ticker, 600);
+
+        if (pendingAlbum != null) {
+            JSONObject a = pendingAlbum;
+            int idx = pendingIndex;
+            String cov = pendingCover;
+            String lbl = pendingLabel;
+            pendingAlbum = null;
+            handler.post(() -> startAlbum(a, idx, cov, lbl));
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (!isPlaying && currentAlbum == null) {
+            startForeground(NOTIF_ID, buildNotification("SpinDeck", "Pronto"));
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacks(ticker);
+        bgExecutor.shutdownNow();
+        releasePlayer();
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+        }
+        abandonFocus();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    private void startAlbum(JSONObject album, int index, String coverUrl, String label) {
+        if (album == null) return;
+        currentAlbum = album;
+        currentTracks = album.optJSONArray("tracks");
+        if (currentTracks == null || currentTracks.length() == 0) return;
+        currentCoverUrl = coverUrl != null ? coverUrl : "";
+        sourceLabel = (label != null && !label.isEmpty()) ? label : "Local SD";
+        currentIndex = Math.max(0, Math.min(index, currentTracks.length() - 1));
+        playCurrentTrack();
+    }
+
+    private void playCurrentTrack() {
+        if (currentTracks == null || currentIndex < 0 || currentIndex >= currentTracks.length()) return;
+        JSONObject track = currentTracks.optJSONObject(currentIndex);
+        if (track == null) return;
+
+        final int gen = ++loadGeneration;
+        releasePlayer();
+        lastError = "";
+        isPrepared = false;
+        isPlaying = false;
+        requestFocus();
+
+        String tidalTrackId = track.optString("tidalTrackId");
+        String uriStr = track.optString("uri");
+
+        if (!tidalTrackId.isEmpty()) {
+            updateSystemSession();
+            emitState();
+            bgExecutor.execute(() -> {
+                try {
+                    String streamUrl = tidalService.resolveStreamUrl(tidalTrackId);
+                    handler.post(() -> {
+                        if (gen == loadGeneration) {
+                            openAndPrepareSource(streamUrl, true);
+                        }
+                    });
+                } catch (Exception e) {
+                    handler.post(() -> {
+                        if (gen == loadGeneration) {
+                            lastError = e.getMessage() != null ? e.getMessage() : "Erro ao carregar stream TIDAL";
+                            emitState();
+                        }
+                    });
+                }
+            });
+            return;
+        }
+
+        if (uriStr.isEmpty()) return;
+        openAndPrepareSource(uriStr, false);
+    }
+
+    private void openAndPrepareSource(String sourceStr, boolean isHttpStream) {
+        try {
+            player = new MediaPlayer();
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build());
+
+            if (isHttpStream) {
+                player.setDataSource(sourceStr);
+            } else {
+                Uri uri = Uri.parse(sourceStr);
+                File directFile = resolveSafFile(uri);
+                if (directFile != null && directFile.canRead()) {
+                    try (FileInputStream fis = new FileInputStream(directFile)) {
+                        player.setDataSource(fis.getFD());
+                    }
+                } else if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                    try (FileInputStream fis = new FileInputStream(uri.getPath())) {
+                        player.setDataSource(fis.getFD());
+                    }
+                } else if ("content".equals(uri.getScheme())) {
+                    activePfd = getContentResolver().openFileDescriptor(uri, "r");
+                    if (activePfd == null) {
+                        throw new IllegalStateException("Não foi possível abrir o arquivo de áudio.");
+                    }
+                    player.setDataSource(activePfd.getFileDescriptor());
+                } else {
+                    player.setDataSource(this, uri);
+                }
+            }
+
+            player.setOnPreparedListener(mp -> {
+                isPrepared = true;
+                try {
+                    applyPlaybackParams(mp);
+                    mp.start();
+                    isPlaying = true;
+                } catch (Exception e) {
+                    lastError = "Falha ao iniciar reprodução: " + e.getMessage();
+                    isPlaying = false;
+                }
+                updateSystemSession();
+                emitState();
+            });
+            player.setOnCompletionListener(mp -> {
+                if (currentIndex + 1 < currentTracks.length()) {
+                    currentIndex++;
+                    playCurrentTrack();
+                } else {
+                    isPlaying = false;
+                    updateSystemSession();
+                    emitState();
+                }
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                Log.e(TAG, "MediaPlayer error what=" + what + " extra=" + extra + " src=" + sourceStr);
+                isPrepared = false;
+                isPlaying = false;
+                lastError = "Erro de áudio (" + what + "/" + extra + ")";
+                emitState();
+                return true;
+            });
+
+            updateSystemSession();
+            emitState();
+            player.prepareAsync();
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to open audio src=" + sourceStr, e);
+            releasePlayer();
+            isPrepared = false;
+            isPlaying = false;
+            lastError = "Erro ao abrir faixa: " + e.getMessage();
+            emitState();
+        }
+    }
+
+    private void applyPitch(float speed) {
+        pitchFactor = speed;
+        if (player != null && isPrepared) {
+            applyPlaybackParams(player);
+        }
+        updateSystemSession();
+        emitState();
+    }
+
+    private void applyPlaybackParams(MediaPlayer mp) {
+        try {
+            PlaybackParams pp = mp.getPlaybackParams();
+            pp.setSpeed(pitchFactor);
+            pp.setPitch(pitchFactor);
+            mp.setPlaybackParams(pp);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void togglePlayPause() {
+        if (player == null || !isPrepared) {
+            if (currentTracks.length() > 0) playCurrentTrack();
+            return;
+        }
+        if (isPlaying) pauseInternal();
+        else resumeInternal();
+    }
+
+    private void pauseInternal() {
+        if (player != null && isPrepared && isPlaying) {
+            try {
+                player.pause();
+            } catch (Exception ignored) {
+            }
+            isPlaying = false;
+            updateSystemSession();
+            emitState();
+        }
+    }
+
+    private void resumeInternal() {
+        if (player != null && isPrepared && !isPlaying) {
+            requestFocus();
+            try {
+                applyPlaybackParams(player);
+                player.start();
+                isPlaying = true;
+            } catch (Exception ignored) {
+            }
+            updateSystemSession();
+            emitState();
+        }
+    }
+
+    private void nextTrack() {
+        if (currentTracks.length() == 0) return;
+        currentIndex = (currentIndex + 1) % currentTracks.length();
+        playCurrentTrack();
+    }
+
+    private void prevTrack() {
+        if (currentTracks.length() == 0) return;
+        if (player != null && isPrepared) {
+            try {
+                if (player.getCurrentPosition() > 4000) {
+                    seekToMs(0);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        currentIndex = (currentIndex - 1 + currentTracks.length()) % currentTracks.length();
+        playCurrentTrack();
+    }
+
+    private void seekToMs(long ms) {
+        if (player == null || !isPrepared) return;
+        try {
+            player.seekTo((int) Math.max(0L, ms));
+            updateSystemSession();
+            emitState();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void stopLocal() {
+        loadGeneration++;
+        isPlaying = false;
+        isPrepared = false;
+        releasePlayer();
+        abandonFocus();
+        currentAlbum = null;
+        currentTracks = new JSONArray();
+        updateSystemSession();
+        emitState();
+        stopForeground(true);
+        stopSelf();
+    }
+
+    private static File resolveSafFile(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return null;
+        if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return null;
+        try {
+            String docId = DocumentsContract.getDocumentId(uri);
+            int colon = docId.indexOf(':');
+            if (colon < 0) return null;
+            String vol = docId.substring(0, colon);
+            String rel = docId.substring(colon + 1);
+            File base = "primary".equalsIgnoreCase(vol)
+                    ? Environment.getExternalStorageDirectory()
+                    : new File("/storage/" + vol);
+            File f = rel.isEmpty() ? base : new File(base, rel);
+            return f.exists() ? f : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void releasePlayer() {
+        isPrepared = false;
+        if (player != null) {
+            try {
+                player.reset();
+            } catch (Exception ignored) {
+            }
+            try {
+                player.release();
+            } catch (Exception ignored) {
+            }
+            player = null;
+        }
+        if (activePfd != null) {
+            try {
+                activePfd.close();
+            } catch (Exception ignored) {
+            }
+            activePfd = null;
+        }
+    }
+
+    private void requestFocus() {
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= 26) {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build();
+            audioManager.requestAudioFocus(focusRequest);
+        } else {
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+    }
+
+    private void abandonFocus() {
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+            audioManager.abandonAudioFocusRequest(focusRequest);
+        } else {
+            audioManager.abandonAudioFocus(focusListener);
+        }
+    }
+
+    private void updateSystemSession() {
+        if (mediaSession == null) return;
+        JSONObject track = currentTracks.optJSONObject(currentIndex);
+        long pos = 0;
+        long dur = 0;
+        if (player != null && isPrepared) {
+            try {
+                pos = Math.max(0, player.getCurrentPosition());
+                int d = player.getDuration();
+                if (d > 0) dur = d;
+            } catch (Exception ignored) {
+            }
+        }
+        PlaybackState state = new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE |
+                        PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT |
+                        PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO)
+                .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, pitchFactor)
+                .build();
+        mediaSession.setPlaybackState(state);
+
+        if (track != null && currentAlbum != null) {
+            String title = track.optString("title");
+            String artist = track.optString("artist", currentAlbum.optString("artist"));
+            String album = track.optString("album", currentAlbum.optString("title"));
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, dur > 0 ? dur : Math.round(track.optDouble("duration", 0) * 1000));
+            File covFile = new File(new File(getCacheDir(), "album_covers"), currentAlbum.optString("id") + ".jpg");
+            if (covFile.exists()) {
+                Bitmap bmp = BitmapFactory.decodeFile(covFile.getAbsolutePath());
+                if (bmp != null) {
+                    mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp);
+                }
+            }
+            mediaSession.setMetadata(mb.build());
+            startForeground(NOTIF_ID, buildNotification(title, artist));
+        }
+    }
+
+    private void emitState() {
+        Listener l = uiListener;
+        if (l != null) {
+            l.onLocalPlaybackChanged(buildSnapshot());
+        }
+    }
+
+    private JSONObject buildSnapshot() {
+        if (currentAlbum == null || currentTracks.length() == 0) {
+            return emptySnapshot();
+        }
+        JSONObject track = currentTracks.optJSONObject(currentIndex);
+        if (track == null) return emptySnapshot();
+
+        double posSec = 0;
+        double durSec = track.optDouble("duration", 0);
+        if (player != null && isPrepared) {
+            try {
+                posSec = Math.max(0, player.getCurrentPosition() / 1000.0);
+                int d = player.getDuration();
+                if (d > 0) durSec = d / 1000.0;
+            } catch (Exception ignored) {
+            }
+        }
+
+        String art = track.optString("artworkUrl");
+        if (art.isEmpty()) art = currentCoverUrl;
+        String albName = track.optString("album");
+        if (albName.isEmpty()) albName = currentAlbum.optString("title");
+
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("active", true);
+            obj.put("sourceName", sourceLabel);
+            obj.put("albumId", currentAlbum.optString("id"));
+            obj.put("album", albName);
+            obj.put("title", track.optString("title"));
+            obj.put("artist", track.optString("artist", currentAlbum.optString("artist")));
+            obj.put("trackIndex", currentIndex);
+            obj.put("tracks", currentTracks);
+            obj.put("isPlaying", isPlaying);
+            obj.put("position", posSec);
+            obj.put("duration", durSec);
+            obj.put("canSeek", isPrepared);
+            obj.put("pitch", pitchFactor);
+            obj.put("artworkUrl", art);
+            obj.put("error", lastError);
+        } catch (Exception ignored) {
+        }
+        return obj;
+    }
+
+    private static JSONObject emptySnapshot() {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("active", false);
+            obj.put("pitch", 1.0);
+        } catch (Exception ignored) {
+        }
+        return obj;
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "SpinDeck Playback", NotificationManager.IMPORTANCE_LOW);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+    }
+
+    private Notification buildNotification(String title, String subtitle) {
+        Intent launch = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, launch,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        nb.setContentTitle(title)
+                .setContentText(subtitle)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentIntent(pi)
+                .setOngoing(isPlaying);
+        if (mediaSession != null) {
+            nb.setStyle(new Notification.MediaStyle().setMediaSession(mediaSession.getSessionToken()));
+        }
+        return nb.build();
+    }
+}

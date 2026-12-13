@@ -1,0 +1,1305 @@
+(function () {
+  "use strict";
+
+  const bridge = window.SpinDeckNative || null;
+
+  const els = {
+    sourceBadge: document.getElementById("sourceBadge"),
+    eqDots: document.getElementById("eqDots"),
+    albumCountInline: document.getElementById("albumCountInline"),
+    coverBlurBg: document.getElementById("coverBlurBg"),
+    dimmerOverlay: document.getElementById("dimmerOverlay"),
+    dimmerBar: document.getElementById("dimmerBar"),
+    ambientCanvas: document.getElementById("ambientCanvas"),
+    colorSampler: document.getElementById("colorSampler"),
+    vinylCanvas: document.getElementById("vinylCanvas"),
+    vinylDisc: document.getElementById("vinylDisc"),
+    tonearm: document.getElementById("tonearm"),
+    strobeDot: document.getElementById("strobeDot"),
+    powerLed: document.getElementById("powerLed"),
+    chassisLabel: document.getElementById("chassisLabel"),
+    labelArt: document.getElementById("labelArt"),
+    labelFallback: document.getElementById("labelFallback"),
+    labelRpmText: document.getElementById("labelRpmText"),
+    sleeveTopBlock: document.getElementById("sleeveTopBlock"),
+    sleeveArt: document.getElementById("sleeveArt"),
+    sleevePlaceholder: document.getElementById("sleevePlaceholder"),
+    deckLyricsPanel: document.getElementById("deckLyricsPanel"),
+    deckLyricsTitle: document.getElementById("deckLyricsTitle"),
+    deckLyricsBody: document.getElementById("deckLyricsBody"),
+    lyricsArt: document.getElementById("lyricsArt"),
+    lyricsTrackTitle: document.getElementById("lyricsTrackTitle"),
+    lyricsTrackArtist: document.getElementById("lyricsTrackArtist"),
+    trackTitle: document.getElementById("trackTitle"),
+    trackArtist: document.getElementById("trackArtist"),
+    trackAlbum: document.getElementById("trackAlbum"),
+    trackCounterRow: document.getElementById("trackCounterRow"),
+    trackCounterText: document.getElementById("trackCounterText"),
+    counterFill: document.getElementById("counterFill"),
+    errorBanner: document.getElementById("errorBanner"),
+    permWarning: document.getElementById("permWarning"),
+    lyricsBody: document.getElementById("lyricsBody"),
+    timeElapsed: document.getElementById("timeElapsed"),
+    timeTotal: document.getElementById("timeTotal"),
+    seekBar: document.getElementById("seekBar"),
+    volumeBar: document.getElementById("volumeBar"),
+    iconPlay: document.getElementById("iconPlay"),
+    iconPause: document.getElementById("iconPause"),
+    localQueueBar: document.getElementById("localQueueBar"),
+    librarySearch: document.getElementById("librarySearch"),
+    libraryStatus: document.getElementById("libraryStatus"),
+    albumGrid: document.getElementById("albumGrid"),
+    notifStatusText: document.getElementById("notifStatusText"),
+    btnSpeed33: document.getElementById("btnSpeed33"),
+    btnSpeed45: document.getElementById("btnSpeed45"),
+    btnDockLayout: document.getElementById("btnDockLayout"),
+    btnDockLyrics: document.getElementById("btnDockLyrics"),
+    pitchTrack: document.getElementById("pitchTrack"),
+    pitchThumb: document.getElementById("pitchThumb"),
+    pitchLed: document.getElementById("pitchLed"),
+    pitchValueLabel: document.getElementById("pitchValueLabel"),
+    mixCrackle: document.getElementById("mixCrackle"),
+    mixRain: document.getElementById("mixRain"),
+    mixFire: document.getElementById("mixFire"),
+    valCrackle: document.getElementById("valCrackle"),
+    valRain: document.getElementById("valRain"),
+    valFire: document.getElementById("valFire"),
+    chkAutoHide: document.getElementById("chkAutoHide"),
+    chkAmbientExternal: document.getElementById("chkAmbientExternal"),
+    tidalLoginBox: document.getElementById("tidalLoginBox"),
+    tidalBrowseBox: document.getElementById("tidalBrowseBox"),
+    tidalAuthMsg: document.getElementById("tidalAuthMsg"),
+    tidalStatus: document.getElementById("tidalStatus"),
+    tidalContentGrid: document.getElementById("tidalContentGrid"),
+    tidalSearchInput: document.getElementById("tidalSearchInput")
+  };
+
+  let currentState = null;
+  let currentLibrary = { albums: [], scanning: false, masterName: "", hasMasterFolder: false };
+  let tidalAccount = { signedIn: false };
+  let tidalTab = "favorites";
+  let tidalCallbacks = new Map();
+  let tidalReqSeq = 0;
+
+  let isSeeking = false;
+  let deckLyricsOpen = false;
+  let lastLyricsKey = "";
+  let parsedLrc = [];
+  let plainLyrics = "";
+  let lastSampledArt = "";
+  let webArtCache = new Map();
+  let webArtPending = new Set();
+
+  let rpm45 = localStorage.getItem("spindeck_rpm") === "45";
+  let pitchSpeed = Number(localStorage.getItem("spindeck_pitch") ?? 1.0);
+  if (!Number.isFinite(pitchSpeed) || pitchSpeed < 0.9 || pitchSpeed > 1.1) pitchSpeed = 1.0;
+
+  let autoHide = localStorage.getItem("spindeck_autohide") !== "0";
+  let ambientOnExternal = localStorage.getItem("spindeck_amb_ext") === "1";
+  let dimTimer = null;
+  let rainDrops = [];
+  let canvasRaf = null;
+  let adaptivePalette = ["#2b8058", "#0b2e1e", "#e5a352"];
+
+  let mix = {
+    crackle: Number(localStorage.getItem("spindeck_mix_crackle") ?? 20),
+    rain: Number(localStorage.getItem("spindeck_mix_rain") ?? 0),
+    fire: Number(localStorage.getItem("spindeck_mix_fire") ?? 0)
+  };
+
+  // Tabs (left rail)
+  function openTab(tabName) {
+    document.querySelectorAll(".rail-btn[data-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".tab-view").forEach((v) => {
+      v.classList.toggle("active", v.id === "tab-" + tabName);
+    });
+    if (tabName === "tidal" && tidalAccount.signedIn && els.tidalContentGrid.children.length === 0) {
+      loadTidalTab(tidalTab);
+    }
+  }
+  document.querySelectorAll(".rail-btn[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => openTab(btn.dataset.tab));
+  });
+  document.getElementById("btnQuickLibrary").addEventListener("click", () => openTab("library"));
+  document.getElementById("btnQuickTidal").addEventListener("click", () => openTab("tidal"));
+  document.getElementById("btnSettingsTidal").addEventListener("click", () => openTab("tidal"));
+
+  // Toggle inline lyrics right beside the spinning vinyl!
+  function setDeckLyrics(open) {
+    deckLyricsOpen = open;
+    els.deckLyricsPanel.classList.toggle("hidden", !open);
+    els.sleeveTopBlock.classList.toggle("hidden", open);
+    els.btnDockLyrics.classList.toggle("active", open);
+  }
+  els.btnDockLyrics.addEventListener("click", () => {
+    openTab("player");
+    setDeckLyrics(!deckLyricsOpen);
+  });
+  document.getElementById("btnCloseDeckLyrics").addEventListener("click", () => setDeckLyrics(false));
+
+  // Focus / Screensaver Mode
+  function setFocusMode(on) {
+    document.body.classList.toggle("focus-mode", on);
+    if (on) {
+      openTab("player");
+      bumpDimTimer();
+    } else {
+      document.body.classList.remove("controls-dimmed");
+      clearTimeout(dimTimer);
+    }
+  }
+  function bumpDimTimer() {
+    document.body.classList.remove("controls-dimmed");
+    clearTimeout(dimTimer);
+    if (autoHide && document.body.classList.contains("focus-mode")) {
+      dimTimer = setTimeout(() => {
+        document.body.classList.add("controls-dimmed");
+      }, 4000);
+    }
+  }
+  document.getElementById("btnToggleFocus").addEventListener("click", () => setFocusMode(true));
+  document.getElementById("btnExitFocus").addEventListener("click", () => setFocusMode(false));
+  document.getElementById("plinth").addEventListener("dblclick", () => {
+    setFocusMode(!document.body.classList.contains("focus-mode"));
+  });
+  ["pointerdown", "touchstart", "click"].forEach((ev) => {
+    document.addEventListener(ev, bumpDimTimer, { passive: true });
+  });
+
+  els.chkAutoHide.checked = autoHide;
+  els.chkAutoHide.addEventListener("change", () => {
+    autoHide = els.chkAutoHide.checked;
+    localStorage.setItem("spindeck_autohide", autoHide ? "1" : "0");
+    bumpDimTimer();
+  });
+
+  // Dimmer
+  const savedDim = Number(localStorage.getItem("spindeck_dimmer") ?? 10);
+  els.dimmerBar.value = savedDim;
+  els.dimmerOverlay.style.opacity = String(savedDim / 100);
+  els.dimmerBar.addEventListener("input", () => {
+    const v = Number(els.dimmerBar.value);
+    els.dimmerOverlay.style.opacity = String(v / 100);
+    localStorage.setItem("spindeck_dimmer", String(v));
+  });
+
+  // Room, Chassis, Layout
+  function setRoom(room) {
+    document.body.setAttribute("data-room", room);
+    localStorage.setItem("spindeck_room", room);
+    document.querySelectorAll("[data-set-room]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setRoom === room);
+    });
+    updateAmbientCanvasState();
+  }
+  function setChassis(chassis) {
+    document.body.setAttribute("data-chassis", chassis);
+    localStorage.setItem("spindeck_chassis", chassis);
+    els.chassisLabel.textContent = chassis.toUpperCase();
+    document.querySelectorAll("[data-set-chassis]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setChassis === chassis);
+    });
+  }
+  function setLayout(layout) {
+    document.body.setAttribute("data-layout", layout);
+    localStorage.setItem("spindeck_layout", layout);
+    document.querySelectorAll("[data-set-layout]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setLayout === layout);
+    });
+    els.btnDockLayout.classList.toggle("active", layout === "center");
+    els.btnDockLayout.textContent = layout === "center" ? "Estúdio" : "Centro HD";
+    if (layout === "center") setDeckLyrics(false);
+  }
+
+  els.btnDockLayout.addEventListener("click", () => {
+    const cur = document.body.getAttribute("data-layout");
+    setLayout(cur === "center" ? "studio" : "center");
+    openTab("player");
+  });
+  document.getElementById("btnChassisZoom").addEventListener("click", () => {
+    const cur = document.body.getAttribute("data-layout");
+    setLayout(cur === "center" ? "studio" : "center");
+  });
+
+  // Procedural Vinyl Texture Renderer
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function drawMarbleSwirls(ctx, cx, cy, R, rand, colors, count) {
+    ctx.save();
+    if ("filter" in ctx) ctx.filter = "blur(8px)";
+    for (let i = 0; i < count; i++) {
+      const col = colors[i % colors.length];
+      const a0 = rand() * Math.PI * 2;
+      const a1 = a0 + (rand() - 0.5) * 1.8;
+      const a2 = a1 + (rand() - 0.5) * 1.6;
+      const r0 = R * (0.14 + rand() * 0.28);
+      const r1 = R * (0.42 + rand() * 0.36);
+      const r2 = R * (0.68 + rand() * 0.32);
+
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0);
+      ctx.quadraticCurveTo(cx + Math.cos(a1) * r1, cy + Math.sin(a1) * r1, cx + Math.cos(a2) * r2, cy + Math.sin(a2) * r2);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 14 + rand() * 34;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.12 + rand() * 0.2;
+      ctx.stroke();
+    }
+    if ("filter" in ctx) ctx.filter = "blur(2px)";
+    for (let i = 0; i < Math.round(count * 0.45); i++) {
+      const col = colors[(i + 1) % colors.length];
+      const a0 = rand() * Math.PI * 2;
+      const a1 = a0 + (rand() - 0.5) * 1.4;
+      const r0 = R * (0.2 + rand() * 0.35);
+      const r1 = R * (0.55 + rand() * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0);
+      ctx.quadraticCurveTo(
+        cx + Math.cos((a0 + a1) * 0.5 + 0.25) * ((r0 + r1) * 0.52),
+        cy + Math.sin((a0 + a1) * 0.5 + 0.25) * ((r0 + r1) * 0.52),
+        cx + Math.cos(a1) * r1,
+        cy + Math.sin(a1) * r1
+      );
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2 + rand() * 6;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.14 + rand() * 0.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSplatterStreaks(ctx, cx, cy, R, rand, colors, count) {
+    ctx.save();
+    if ("filter" in ctx) ctx.filter = "blur(3.5px)";
+    for (let i = 0; i < Math.round(count * 0.55); i++) {
+      const col = colors[Math.floor(rand() * colors.length)];
+      const angle = rand() * Math.PI * 2;
+      const curve = (rand() - 0.5) * 0.75;
+      const r0 = R * (0.18 + rand() * 0.3);
+      const r1 = R * (0.48 + rand() * 0.45);
+      const rm = (r0 + r1) * 0.52;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * r0, cy + Math.sin(angle) * r0);
+      ctx.quadraticCurveTo(
+        cx + Math.cos(angle + curve * 0.45) * rm,
+        cy + Math.sin(angle + curve * 0.45) * rm,
+        cx + Math.cos(angle + curve) * r1,
+        cy + Math.sin(angle + curve) * r1
+      );
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 6 + rand() * 16;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.22 + rand() * 0.28;
+      ctx.stroke();
+    }
+
+    if ("filter" in ctx) ctx.filter = "blur(0.7px)";
+    for (let i = 0; i < count; i++) {
+      const col = colors[Math.floor(rand() * colors.length)];
+      const angle = rand() * Math.PI * 2;
+      const curve = (rand() - 0.5) * 0.9;
+      const r0 = R * (0.17 + rand() * 0.32);
+      const r1 = R * (0.42 + rand() * 0.52);
+      const rm = (r0 + r1) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * r0, cy + Math.sin(angle) * r0);
+      ctx.quadraticCurveTo(
+        cx + Math.cos(angle + curve * 0.55) * rm,
+        cy + Math.sin(angle + curve * 0.55) * rm,
+        cx + Math.cos(angle + curve) * r1,
+        cy + Math.sin(angle + curve) * r1
+      );
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2 + rand() * 6;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.36 + rand() * 0.42;
+      ctx.stroke();
+
+      if (rand() > 0.45) {
+        const dr = r1 + (rand() - 0.35) * (R * 0.15);
+        if (dr < R * 0.95) {
+          const da = angle + curve + (rand() - 0.5) * 0.14;
+          ctx.beginPath();
+          ctx.ellipse(cx + Math.cos(da) * dr, cy + Math.sin(da) * dr, 1.5 + rand() * 4.5, 1 + rand() * 2.5, da + rand(), 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.35 + rand() * 0.42;
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderVinylTexture(vinyl) {
+    const canvas = els.vinylCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const size = canvas.width;
+    const cx = size / 2;
+    const cy = size / 2;
+    const R = size / 2;
+    const rand = mulberry32(42071 + vinyl.split("").reduce((s, c) => s + c.charCodeAt(0) * 31, 0));
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    const fillBase = (inner, outer) => {
+      const g = ctx.createRadialGradient(cx, cy, R * 0.14, cx, cy, R);
+      g.addColorStop(0, inner);
+      g.addColorStop(1, outer);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    };
+
+    if (vinyl === "black") {
+      fillBase("#18181b", "#09090b");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.06)", "rgba(0,0,0,0.5)"], 18);
+    } else if (vinyl === "oxblood") {
+      fillBase("#66131f", "#27040a");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#9e2030", "#190205", "#c8464c", "#420911"], 52);
+    } else if (vinyl === "midnight") {
+      fillBase("#183766", "#071124");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#2b5da3", "#050b18", "#659be0", "#102447"], 52);
+    } else if (vinyl === "emerald") {
+      fillBase("#194b35", "#092117");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#246b4b", "#06140e", "#4b9671", "#0f3323"], 48);
+    } else if (vinyl === "amber") {
+      fillBase("#b86614", "#4b2204");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#e39332", "#2e1202", "#f4c469", "#783a08"], 54);
+    } else if (vinyl === "cream") {
+      fillBase("#e6dac5", "#bfb097");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#f5ecdc", "#9c8b70", "#d4c3a7"], 44);
+    } else if (vinyl === "splatter") {
+      fillBase("#ebe2d2", "#cfc3ae");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.35)", "rgba(170,155,135,0.22)"], 26);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, ["#d64531", "#238a7e", "#df9a26", "#2c4268", "#1d1a19"], 85);
+    } else if (vinyl === "nebula") {
+      fillBase("#15131c", "#08070c");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#2a1b3d", "#0c1f33", "#1d1024"], 36);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, ["#ff4d6d", "#00bbf9", "#fee440", "#9b5de5", "#00f5d4"], 92);
+    } else if (vinyl === "split") {
+      ctx.fillStyle = "#d46628";
+      ctx.fillRect(0, 0, cx, size);
+      ctx.fillStyle = "#e6dac6";
+      ctx.fillRect(cx, 0, cx, size);
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.16)", "rgba(40,18,8,0.14)"], 30);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, ["rgba(212,102,40,0.45)", "rgba(230,218,198,0.45)"], 24);
+    } else if (vinyl === "tricolor") {
+      const sectorColors = ["#c8522d", "#e0a947", "#1c2738"];
+      for (let s = 0; s < 3; s++) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        const aStart = (s * Math.PI * 2) / 3 - Math.PI / 2;
+        const aEnd = ((s + 1) * Math.PI * 2) / 3 - Math.PI / 2;
+        ctx.arc(cx, cy, R, aStart, aEnd);
+        ctx.closePath();
+        ctx.fillStyle = sectorColors[s];
+        ctx.fill();
+      }
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.12)", "rgba(0,0,0,0.22)"], 36);
+    } else if (vinyl === "cornetto") {
+      fillBase("#561520", "#22050a");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["#7a1e2e", "#160206"], 32);
+      drawSplatterStreaks(ctx, cx, cy, R * 0.85, rand, ["#f2b138", "#e87a24", "#f9d678"], 65);
+    } else if (vinyl === "adaptive") {
+      const [c1, c2, c3] = adaptivePalette;
+      fillBase(c1, c2);
+      drawMarbleSwirls(ctx, cx, cy, R, rand, [c1, c2, c3, "rgba(255,255,255,0.22)"], 48);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, [c3, c1, "rgba(255,255,255,0.45)", c2], 64);
+    }
+
+    ctx.restore();
+  }
+
+  function setVinyl(vinyl) {
+    document.body.setAttribute("data-vinyl", vinyl);
+    localStorage.setItem("spindeck_vinyl", vinyl);
+    document.querySelectorAll("[data-set-vinyl]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setVinyl === vinyl);
+    });
+    renderVinylTexture(vinyl);
+  }
+
+  setRoom(localStorage.getItem("spindeck_room") || "quiet-room");
+  setChassis(localStorage.getItem("spindeck_chassis") || "graphite");
+  setLayout(localStorage.getItem("spindeck_layout") || "studio");
+  setVinyl(localStorage.getItem("spindeck_vinyl") || "emerald");
+
+  document.querySelectorAll("[data-set-room]").forEach((b) => b.addEventListener("click", () => setRoom(b.dataset.setRoom)));
+  document.querySelectorAll("[data-set-chassis]").forEach((b) => b.addEventListener("click", () => setChassis(b.dataset.setChassis)));
+  document.querySelectorAll("[data-set-layout]").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.setLayout)));
+  document.querySelectorAll("[data-set-vinyl]").forEach((b) => b.addEventListener("click", () => setVinyl(b.dataset.setVinyl)));
+
+  // RPM & Working Pitch Fader (±10%)
+  function syncDiscSpeed() {
+    const baseSec = rpm45 ? 1.33 : 1.8;
+    els.vinylDisc.style.animationDuration = (baseSec / pitchSpeed).toFixed(3) + "s";
+  }
+
+  function applyRpm() {
+    els.btnSpeed33.classList.toggle("active", !rpm45);
+    els.btnSpeed45.classList.toggle("active", rpm45);
+    els.labelRpmText.textContent = rpm45 ? "45" : "33⅓";
+    localStorage.setItem("spindeck_rpm", rpm45 ? "45" : "33");
+    syncDiscSpeed();
+  }
+  applyRpm();
+  els.btnSpeed33.addEventListener("click", () => { rpm45 = false; applyRpm(); });
+  els.btnSpeed45.addEventListener("click", () => { rpm45 = true; applyRpm(); });
+
+  function updatePitchUi(speed, pushToNative) {
+    pitchSpeed = Math.max(0.9, Math.min(1.1, Math.round(speed * 200) / 200));
+    if (Math.abs(pitchSpeed - 1.0) < 0.008) pitchSpeed = 1.0;
+    const pct = (pitchSpeed - 1.0) * 100;
+    // Map 1.10 -> top (4px), 1.00 -> center (52px), 0.90 -> bottom (100px)
+    const norm = (1.1 - pitchSpeed) / 0.2;
+    const topPx = 4 + norm * 96;
+    els.pitchThumb.style.top = topPx.toFixed(1) + "px";
+    els.pitchLed.classList.toggle("quartz", pitchSpeed === 1.0);
+    els.pitchValueLabel.textContent = pitchSpeed === 1.0 ? "PITCH 0%" : `PITCH ${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+    localStorage.setItem("spindeck_pitch", String(pitchSpeed));
+    syncDiscSpeed();
+    if (pushToNative && bridge) bridge.setPitch(pitchSpeed);
+  }
+  updatePitchUi(pitchSpeed, false);
+
+  let pitchDragging = false;
+  function handlePitchPointer(clientY) {
+    const rect = els.pitchTrack.getBoundingClientRect();
+    const rel = Math.max(0, Math.min(1, (clientY - rect.top - 8) / Math.max(1, rect.height - 16)));
+    const nextSpeed = 1.1 - rel * 0.2;
+    updatePitchUi(nextSpeed, true);
+  }
+  els.pitchTrack.addEventListener("pointerdown", (e) => {
+    pitchDragging = true;
+    els.pitchTrack.setPointerCapture(e.pointerId);
+    handlePitchPointer(e.clientY);
+  });
+  els.pitchTrack.addEventListener("pointermove", (e) => {
+    if (pitchDragging) handlePitchPointer(e.clientY);
+  });
+  els.pitchTrack.addEventListener("pointerup", () => { pitchDragging = false; });
+  els.pitchTrack.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    updatePitchUi(1.0, true);
+  });
+
+  // Web Audio Ambient Mixer
+  let audioCtx = null;
+  let crackleGain = null;
+  let rainGain = null;
+  let fireGain = null;
+
+  function ensureAmbientAudio() {
+    if (audioCtx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+    const sr = audioCtx.sampleRate;
+
+    const crackleBuf = audioCtx.createBuffer(1, sr * 2, sr);
+    const cd = crackleBuf.getChannelData(0);
+    for (let i = 0; i < cd.length; i++) {
+      const pop = Math.random() < 0.0014 ? (Math.random() * 2 - 1) * 0.85 : 0;
+      const tick = Math.random() < 0.006 ? (Math.random() * 2 - 1) * 0.16 : 0;
+      const hiss = (Math.random() * 2 - 1) * 0.025;
+      cd[i] = pop + tick + hiss;
+    }
+    const cSrc = audioCtx.createBufferSource();
+    cSrc.buffer = crackleBuf;
+    cSrc.loop = true;
+    const cFilter = audioCtx.createBiquadFilter();
+    cFilter.type = "bandpass";
+    cFilter.frequency.value = 1900;
+    cFilter.Q.value = 0.7;
+    crackleGain = audioCtx.createGain();
+    crackleGain.gain.value = 0;
+    cSrc.connect(cFilter);
+    cFilter.connect(crackleGain);
+    crackleGain.connect(audioCtx.destination);
+    cSrc.start();
+
+    const rainBuf = audioCtx.createBuffer(1, sr * 3, sr);
+    const rd = rainBuf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < rd.length; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.029;
+      b1 = 0.985 * b1 + w * 0.032;
+      b2 = 0.950 * b2 + w * 0.048;
+      rd[i] = (b0 + b1 + b2 + w * 0.08) * 0.35;
+    }
+    const rSrc = audioCtx.createBufferSource();
+    rSrc.buffer = rainBuf;
+    rSrc.loop = true;
+    const rFilter = audioCtx.createBiquadFilter();
+    rFilter.type = "lowpass";
+    rFilter.frequency.value = 2200;
+    rainGain = audioCtx.createGain();
+    rainGain.gain.value = 0;
+    rSrc.connect(rFilter);
+    rFilter.connect(rainGain);
+    rainGain.connect(audioCtx.destination);
+    rSrc.start();
+
+    const fireBuf = audioCtx.createBuffer(1, sr * 3, sr);
+    const fd = fireBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < fd.length; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.03 * w) / 1.03;
+      const snap = Math.random() < 0.0007 ? (Math.random() * 2 - 1) * 0.65 : 0;
+      fd[i] = last * 1.4 + snap;
+    }
+    const fSrc = audioCtx.createBufferSource();
+    fSrc.buffer = fireBuf;
+    fSrc.loop = true;
+    const fFilter = audioCtx.createBiquadFilter();
+    fFilter.type = "lowpass";
+    fFilter.frequency.value = 750;
+    fireGain = audioCtx.createGain();
+    fireGain.gain.value = 0;
+    fSrc.connect(fFilter);
+    fFilter.connect(fireGain);
+    fireGain.connect(audioCtx.destination);
+    fSrc.start();
+  }
+
+  function updateAmbientAudio() {
+    const anyOn = mix.crackle > 0 || mix.rain > 0 || mix.fire > 0;
+    const trackPlaying = !!(currentState && currentState.track && currentState.track.isPlaying);
+    const isLocal = currentState && currentState.activeKind === "local";
+    const allowCrackle = trackPlaying && (isLocal || ambientOnExternal);
+    const allowRoom = mix.rain > 0 || mix.fire > 0;
+
+    if (!anyOn || (!allowCrackle && !allowRoom)) {
+      if (audioCtx && crackleGain && rainGain && fireGain) {
+        const t = audioCtx.currentTime;
+        crackleGain.gain.setTargetAtTime(0, t, 0.15);
+        rainGain.gain.setTargetAtTime(0, t, 0.15);
+        fireGain.gain.setTargetAtTime(0, t, 0.15);
+      }
+      return;
+    }
+
+    try {
+      ensureAmbientAudio();
+      if (!audioCtx) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const t = audioCtx.currentTime;
+      crackleGain.gain.setTargetAtTime(allowCrackle ? (mix.crackle / 100) * 0.24 : 0, t, 0.2);
+      rainGain.gain.setTargetAtTime((mix.rain / 100) * 0.35, t, 0.2);
+      fireGain.gain.setTargetAtTime((mix.fire / 100) * 0.42, t, 0.2);
+    } catch (e) {
+    }
+  }
+
+  function bindMixerSlider(el, valEl, key, storageKey) {
+    el.value = mix[key];
+    valEl.textContent = mix[key] + "%";
+    el.addEventListener("input", () => {
+      mix[key] = Number(el.value);
+      valEl.textContent = mix[key] + "%";
+      localStorage.setItem(storageKey, String(mix[key]));
+      updateAmbientAudio();
+    });
+  }
+  bindMixerSlider(els.mixCrackle, els.valCrackle, "crackle", "spindeck_mix_crackle");
+  bindMixerSlider(els.mixRain, els.valRain, "rain", "spindeck_mix_rain");
+  bindMixerSlider(els.mixFire, els.valFire, "fire", "spindeck_mix_fire");
+
+  els.chkAmbientExternal.checked = ambientOnExternal;
+  els.chkAmbientExternal.addEventListener("change", () => {
+    ambientOnExternal = els.chkAmbientExternal.checked;
+    localStorage.setItem("spindeck_amb_ext", ambientOnExternal ? "1" : "0");
+    updateAmbientAudio();
+  });
+
+  // Rain / Bokeh Canvas
+  function updateAmbientCanvasState() {
+    const room = document.body.getAttribute("data-room");
+    const needAnim = room === "rainy" || room === "midnight";
+    if (!needAnim) {
+      if (canvasRaf) cancelAnimationFrame(canvasRaf);
+      canvasRaf = null;
+      const ctx = els.ambientCanvas.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, els.ambientCanvas.width, els.ambientCanvas.height);
+      return;
+    }
+    if (canvasRaf) return;
+    const canvas = els.ambientCanvas;
+    const ctx = canvas.getContext("2d");
+    rainDrops = Array.from({ length: 42 }, () => ({
+      x: Math.random() * 1280,
+      y: Math.random() * 720,
+      len: 10 + Math.random() * 18,
+      spd: 2.2 + Math.random() * 2.8,
+      r: 2 + Math.random() * 4,
+      alpha: 0.08 + Math.random() * 0.16
+    }));
+    const frame = () => {
+      const r = document.body.getAttribute("data-room");
+      if (r !== "rainy" && r !== "midnight") {
+        canvasRaf = null;
+        return;
+      }
+      if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (r === "rainy") {
+        ctx.strokeStyle = "rgba(180, 215, 240, 0.18)";
+        ctx.lineWidth = 1.2;
+        for (const d of rainDrops) {
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x - 2, d.y + d.len);
+          ctx.stroke();
+          d.y += d.spd * 2.2;
+          d.x -= 0.4;
+          if (d.y > canvas.height) {
+            d.y = -20;
+            d.x = Math.random() * canvas.width;
+          }
+        }
+      } else if (r === "midnight") {
+        for (const d of rainDrops) {
+          ctx.fillStyle = "rgba(135, 185, 255, " + (d.alpha * 0.5) + ")";
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r * 3, 0, Math.PI * 2);
+          ctx.fill();
+          d.y -= d.spd * 0.18;
+          if (d.y < -30) {
+            d.y = canvas.height + 30;
+            d.x = Math.random() * canvas.width;
+          }
+        }
+      }
+      canvasRaf = requestAnimationFrame(frame);
+    };
+    canvasRaf = requestAnimationFrame(frame);
+  }
+  updateAmbientCanvasState();
+
+  function sampleCoverColor(src) {
+    if (!src || src === lastSampledArt) return;
+    lastSampledArt = src;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const c = els.colorSampler.getContext("2d");
+        c.drawImage(img, 0, 0, 16, 16);
+        const data = c.getImageData(0, 0, 16, 16).data;
+        let r = 0, g = 0, b = 0, n = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+          if (lum > 22 && lum < 235) {
+            r += data[i];
+            g += data[i + 1];
+            b += data[i + 2];
+            n++;
+          }
+        }
+        if (n > 0) {
+          r = Math.round(r / n);
+          g = Math.round(g / n);
+          b = Math.round(b / n);
+          const c1 = `rgb(${r},${g},${b})`;
+          const c2 = `rgb(${Math.round(r * 0.34)},${Math.round(g * 0.34)},${Math.round(b * 0.34)})`;
+          const c3 = `rgb(${Math.min(255, Math.round(r * 1.35 + 30))},${Math.min(255, Math.round(g * 1.35 + 30))},${Math.min(255, Math.round(b * 1.35 + 30))})`;
+          adaptivePalette = [c1, c2, c3];
+          document.documentElement.style.setProperty("--adaptive-1", c1);
+          document.documentElement.style.setProperty("--adaptive-2", c2);
+          if (document.body.getAttribute("data-vinyl") === "adaptive") {
+            renderVinylTexture("adaptive");
+          }
+        }
+      } catch (e) {
+      }
+    };
+    img.src = src;
+  }
+
+  function cleanMeta(str) {
+    return (str || "")
+      .replace(/\(feat\.[^)]*\)/gi, "")
+      .replace(/\[[^\]]*\]/g, "")
+      .replace(/\(remaster[^)]*\)/gi, "")
+      .trim();
+  }
+
+  function fetchWebCover(title, artist, album) {
+    const qTitle = cleanMeta(title);
+    const qArtist = cleanMeta(artist);
+    if (!qTitle || qTitle.toLowerCase() === "file") return;
+    const key = (qTitle + "|" + qArtist + "|" + (album || "")).toLowerCase();
+    if (webArtCache.has(key) || webArtPending.has(key)) return;
+    webArtPending.add(key);
+
+    const term = [qArtist !== "Local Folder" && qArtist !== "Unknown Artist" ? qArtist : "", album || qTitle]
+      .filter(Boolean)
+      .join(" ");
+    const url = "https://itunes.apple.com/search?term=" + encodeURIComponent(term) + "&media=music&limit=5";
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        webArtPending.delete(key);
+        const hit = data && Array.isArray(data.results) ? data.results.find((x) => x.artworkUrl100) : null;
+        if (hit && hit.artworkUrl100) {
+          const hiRes = hit.artworkUrl100.replace("100x100bb", "600x600bb");
+          webArtCache.set(key, hiRes);
+          if (currentState) applyState(currentState);
+        } else {
+          webArtCache.set(key, "");
+        }
+      })
+      .catch(() => {
+        webArtPending.delete(key);
+      });
+  }
+
+  // Built-in TIDAL Client UI
+  function callTidal(action, arg1, arg2) {
+    return new Promise((resolve) => {
+      if (!bridge) return resolve({ ok: false, error: "Bridge indisponível" });
+      const id = "t_" + (++tidalReqSeq);
+      tidalCallbacks.set(id, resolve);
+      bridge.fetchTidal(id, action, arg1 || "", arg2 || "");
+    });
+  }
+
+  window.__onSpinDeckTidalData = function (reqId, res) {
+    const fn = tidalCallbacks.get(reqId);
+    if (fn) {
+      tidalCallbacks.delete(reqId);
+      fn(res || { ok: false });
+    }
+  };
+
+  window.__onSpinDeckTidalStatus = function (status) {
+    tidalAccount = status || { signedIn: false };
+    const signed = !!tidalAccount.signedIn;
+    els.tidalLoginBox.classList.toggle("hidden", signed);
+    els.tidalBrowseBox.classList.toggle("hidden", !signed);
+    if (signed && document.getElementById("tab-tidal").classList.contains("active")) {
+      loadTidalTab(tidalTab);
+    }
+  };
+
+  window.__onSpinDeckTidalAuth = function (res) {
+    if (res && res.ok) {
+      els.tidalAuthMsg.textContent = "Conectado com sucesso!";
+      loadTidalTab("favorites");
+    } else {
+      els.tidalAuthMsg.textContent = (res && res.error) || "Falha ao conectar TIDAL.";
+    }
+  };
+
+  document.getElementById("btnTidalSignIn").addEventListener("click", () => {
+    els.tidalAuthMsg.textContent = "Abrindo login oficial do TIDAL...";
+    if (bridge) bridge.loginTidal();
+  });
+  document.getElementById("btnTidalSignOut").addEventListener("click", () => {
+    if (bridge) bridge.logoutTidal();
+    els.tidalContentGrid.innerHTML = "";
+  });
+
+  document.querySelectorAll(".subtab-btn[data-tidal-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tidalTab = btn.dataset.tidalTab;
+      document.querySelectorAll(".subtab-btn[data-tidal-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadTidalTab(tidalTab);
+    });
+  });
+
+  document.getElementById("btnTidalSearch").addEventListener("click", () => {
+    const q = els.tidalSearchInput.value.trim();
+    if (q) runTidalSearch(q);
+  });
+  els.tidalSearchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const q = els.tidalSearchInput.value.trim();
+      if (q) runTidalSearch(q);
+    }
+  });
+
+  function loadTidalTab(kind) {
+    els.tidalStatus.textContent = "Carregando do TIDAL...";
+    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.innerHTML = "";
+    callTidal(kind).then((res) => {
+      if (!res.ok) {
+        els.tidalStatus.textContent = res.error || "Erro ao carregar TIDAL.";
+        return;
+      }
+      const d = res.data || {};
+      if (kind === "favorites") {
+        renderTidalTracks(d.tracks || [], "TIDAL Favoritas");
+      } else if (kind === "albums") {
+        renderTidalCollections(d.albums || [], "Álbuns salvos no TIDAL");
+      } else if (kind === "playlists") {
+        renderTidalCollections(d.playlists || [], "Suas Playlists no TIDAL");
+      }
+    });
+  }
+
+  function runTidalSearch(q) {
+    els.tidalStatus.textContent = `Buscando "${q}" no TIDAL...`;
+    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.innerHTML = "";
+    callTidal("search", q).then((res) => {
+      if (!res.ok) {
+        els.tidalStatus.textContent = res.error || "Erro na busca TIDAL.";
+        return;
+      }
+      const d = res.data || {};
+      renderTidalTracks(d.tracks || [], `Busca: ${q}`, d.albums || []);
+    });
+  }
+
+  function renderTidalTracks(tracks, label, extraAlbums) {
+    els.tidalContentGrid.classList.remove("grid");
+    els.tidalContentGrid.innerHTML = "";
+    els.tidalStatus.textContent = `${label} · ${tracks.length} faixas`;
+    if (Array.isArray(extraAlbums) && extraAlbums.length > 0) {
+      extraAlbums.slice(0, 4).forEach((alb) => {
+        const row = document.createElement("div");
+        row.className = "tidal-track-row";
+        row.tabIndex = 0;
+        row.innerHTML = `<img class="tidal-track-thumb" src="${alb.coverUrl || ""}" /><div class="tidal-track-info"><div class="tidal-track-title">[Álbum] ${escapeHtml(alb.title)}</div><div class="tidal-track-sub">${escapeHtml(alb.artist)} · ${alb.trackCount || ""} faixas</div></div>`;
+        row.addEventListener("click", () => openTidalCollection("album", alb.id, alb.title));
+        row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection("album", alb.id, alb.title); });
+        els.tidalContentGrid.appendChild(row);
+      });
+    }
+    tracks.forEach((t, idx) => {
+      const row = document.createElement("div");
+      row.className = "tidal-track-row";
+      row.tabIndex = 0;
+      row.innerHTML = `<img class="tidal-track-thumb" src="${t.artworkUrl || ""}" /><div class="tidal-track-info"><div class="tidal-track-title">${escapeHtml(t.title)}</div><div class="tidal-track-sub">${escapeHtml(t.artist)}${t.album ? " · " + escapeHtml(t.album) : ""}</div></div>`;
+      const playIt = () => {
+        if (bridge) bridge.playTidalQueue(JSON.stringify(tracks), idx, label);
+        openTab("player");
+      };
+      row.addEventListener("click", playIt);
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playIt(); });
+      els.tidalContentGrid.appendChild(row);
+    });
+  }
+
+  function renderTidalCollections(items, label) {
+    els.tidalContentGrid.classList.add("grid");
+    els.tidalContentGrid.innerHTML = "";
+    els.tidalStatus.textContent = `${label} · ${items.length} itens`;
+    items.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "album-card";
+      card.tabIndex = 0;
+      card.innerHTML = `<div class="album-cover">${item.coverUrl ? `<img src="${item.coverUrl}" />` : "TIDAL"}</div><div class="album-name">${escapeHtml(item.title)}</div><div class="album-sub">${escapeHtml(item.artist || "")}</div>`;
+      card.addEventListener("click", () => openTidalCollection(item.kind || "album", item.id, item.title));
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection(item.kind || "album", item.id, item.title); });
+      els.tidalContentGrid.appendChild(card);
+    });
+  }
+
+  function openTidalCollection(kind, id, title) {
+    els.tidalStatus.textContent = `Abrindo ${title}...`;
+    callTidal("collection", kind, id).then((res) => {
+      if (!res.ok) {
+        els.tidalStatus.textContent = res.error || "Erro ao abrir coleção.";
+        return;
+      }
+      const tracks = (res.data && res.data.tracks) || [];
+      if (tracks.length > 0 && bridge) {
+        bridge.playTidalQueue(JSON.stringify(tracks), 0, title);
+        openTab("player");
+      } else {
+        els.tidalStatus.textContent = "Nenhuma faixa encontrada nesta coleção.";
+      }
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // Transport & Actions
+  document.getElementById("btnPlayPause").addEventListener("click", () => bridge && bridge.playPause());
+  document.getElementById("btnPlinthPower").addEventListener("click", () => bridge && bridge.playPause());
+  document.getElementById("btnNext").addEventListener("click", () => bridge && bridge.next());
+  document.getElementById("btnPrev").addEventListener("click", () => bridge && bridge.prev());
+  document.getElementById("btnGrantNotif").addEventListener("click", () => bridge && bridge.openNotificationSettings());
+  document.getElementById("btnNotifSettings").addEventListener("click", () => bridge && bridge.openNotificationSettings());
+  document.getElementById("btnPickMaster").addEventListener("click", () => bridge && bridge.pickMasterFolder());
+  document.getElementById("btnSettingsPickFolder").addEventListener("click", () => bridge && bridge.pickMasterFolder());
+  document.getElementById("btnRescan").addEventListener("click", () => bridge && bridge.rescanLibrary());
+  document.getElementById("btnScanDefault").addEventListener("click", () => bridge && bridge.scanDefaultMusic());
+
+  els.seekBar.addEventListener("input", () => {
+    isSeeking = true;
+    els.timeElapsed.textContent = formatTime(Number(els.seekBar.value));
+  });
+  els.seekBar.addEventListener("change", () => {
+    isSeeking = false;
+    if (bridge) bridge.seek(Number(els.seekBar.value));
+  });
+  els.volumeBar.addEventListener("input", () => {
+    if (bridge) bridge.setVolume(Number(els.volumeBar.value));
+  });
+  els.librarySearch.addEventListener("input", renderLibrary);
+
+  function formatTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  function applyArt(artUrl) {
+    if (artUrl) {
+      els.labelArt.src = artUrl;
+      els.labelArt.classList.add("visible");
+      els.labelFallback.classList.add("hidden");
+      els.sleeveArt.src = artUrl;
+      els.sleeveArt.classList.add("visible");
+      els.sleevePlaceholder.classList.add("hidden");
+      els.lyricsArt.src = artUrl;
+      els.coverBlurBg.style.backgroundImage = `url("${artUrl}")`;
+      els.coverBlurBg.classList.add("has-art");
+      sampleCoverColor(artUrl);
+    } else {
+      els.labelArt.classList.remove("visible");
+      els.labelFallback.classList.remove("hidden");
+      els.sleeveArt.classList.remove("visible");
+      els.sleevePlaceholder.classList.remove("hidden");
+      els.lyricsArt.removeAttribute("src");
+      els.coverBlurBg.classList.remove("has-art");
+    }
+  }
+
+  function applyState(state) {
+    currentState = state;
+    const track = state && state.track ? state.track : null;
+    const isPlaying = !!(track && track.isPlaying);
+
+    if (typeof state.volume === "number") {
+      els.volumeBar.value = state.volume;
+    }
+
+    const permOk = !!(state && state.hasNotificationPermission);
+    els.permWarning.classList.toggle("hidden", permOk || (state && state.activeKind === "local") || tidalAccount.signedIn);
+    els.notifStatusText.textContent = permOk
+      ? "Permissão ativa para players externos."
+      : "Opcional: ative caso queira ler apps externos.";
+
+    if (track && track.error) {
+      els.errorBanner.textContent = track.error;
+      els.errorBanner.classList.remove("hidden");
+    } else {
+      els.errorBanner.classList.add("hidden");
+    }
+
+    if (track && state.activeKind !== "none") {
+      els.sourceBadge.textContent = (isPlaying ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
+      els.eqDots.classList.toggle("playing", isPlaying);
+      els.trackTitle.textContent = track.title || "Sem título";
+      els.trackArtist.textContent = track.artist || "Artista desconhecido";
+      els.trackAlbum.textContent = track.album || "";
+      els.lyricsTrackTitle.textContent = track.title || "Letras";
+      els.lyricsTrackArtist.textContent = track.artist || "";
+      els.deckLyricsTitle.textContent = (track.title || "Letras") + " — " + (track.artist || "");
+
+      let art = track.artworkUrl || "";
+      if (!art) {
+        const key = (cleanMeta(track.title) + "|" + cleanMeta(track.artist) + "|" + (track.album || "")).toLowerCase();
+        if (webArtCache.has(key)) {
+          art = webArtCache.get(key) || "";
+        } else {
+          fetchWebCover(track.title, track.artist, track.album);
+        }
+      }
+      applyArt(art);
+
+      const dur = Number(track.duration) || 0;
+      const pos = Math.min(dur || 99999, Number(track.position) || 0);
+      els.seekBar.max = dur > 0 ? Math.floor(dur) : 100;
+      if (!isSeeking) {
+        els.seekBar.value = dur > 0 ? Math.floor(pos) : 0;
+        els.timeElapsed.textContent = formatTime(pos);
+      }
+      els.timeTotal.textContent = formatTime(dur);
+
+      if (state.activeKind === "local" && Array.isArray(track.tracks) && track.tracks.length > 0) {
+        els.trackCounterRow.classList.remove("hidden");
+        els.trackCounterText.textContent = `Side A · ${track.trackIndex + 1} of ${track.tracks.length}`;
+        els.counterFill.style.width = `${Math.round(((track.trackIndex + 1) / track.tracks.length) * 100)}%`;
+      } else {
+        els.trackCounterRow.classList.add("hidden");
+      }
+
+      maybeFetchLyrics(track.title, track.artist, track.album, dur);
+      updateActiveLyricLine(pos);
+      renderLocalQueue(state.activeKind === "local" ? track : null);
+    } else {
+      els.sourceBadge.textContent = tidalAccount.signedIn ? "TIDAL conectado" : "Pronto";
+      els.eqDots.classList.remove("playing");
+      els.trackTitle.textContent = "Nenhuma música tocando";
+      els.trackArtist.textContent = "Conecte sua conta TIDAL ou abra um álbum";
+      els.trackAlbum.textContent = "";
+      applyArt("");
+      els.seekBar.value = 0;
+      els.timeElapsed.textContent = "0:00";
+      els.timeTotal.textContent = "0:00";
+      els.trackCounterRow.classList.add("hidden");
+      els.localQueueBar.classList.add("hidden");
+    }
+
+    els.vinylDisc.classList.toggle("playing", isPlaying);
+    els.vinylDisc.classList.toggle("paused", !isPlaying);
+    els.tonearm.classList.toggle("engaged", isPlaying);
+    els.tonearm.classList.toggle("resting", !isPlaying);
+    els.strobeDot.classList.toggle("on", isPlaying);
+    els.powerLed.classList.toggle("on", isPlaying);
+    els.iconPlay.classList.toggle("hidden", isPlaying);
+    els.iconPause.classList.toggle("hidden", !isPlaying);
+
+    updateAmbientAudio();
+  }
+
+  function renderLocalQueue(track) {
+    if (!track || !Array.isArray(track.tracks) || track.tracks.length === 0) {
+      els.localQueueBar.classList.add("hidden");
+      return;
+    }
+    els.localQueueBar.classList.remove("hidden");
+    els.localQueueBar.innerHTML = "";
+    track.tracks.forEach((t, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "queue-chip" + (idx === track.trackIndex ? " active" : "");
+      btn.textContent = (idx + 1) + ". " + (t.title || t.fileName);
+      btn.addEventListener("click", () => {
+        if (bridge) {
+          if (t.tidalTrackId) bridge.playTidalQueue(JSON.stringify(track.tracks), idx, track.album);
+          else bridge.playLocalAlbum(track.albumId, idx);
+        }
+      });
+      els.localQueueBar.appendChild(btn);
+    });
+  }
+
+  function renderLibrary() {
+    const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
+    els.albumCountInline.textContent = String(albums.length);
+
+    if (currentLibrary.scanning) {
+      els.libraryStatus.textContent = "Escaneando subpastas... (" + currentLibrary.scannedFolders + " pastas com músicas)";
+    } else if (albums.length > 0) {
+      els.libraryStatus.textContent = (currentLibrary.masterName || "Pasta mestre") + " · " + albums.length + " álbuns encontrados";
+    } else {
+      els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas (ex: /Music no SD) para mapear todas as subpastas.";
+    }
+
+    const q = (els.librarySearch.value || "").trim().toLowerCase();
+    const filtered = q
+      ? albums.filter((a) =>
+          (a.title || "").toLowerCase().includes(q) ||
+          (a.artist || "").toLowerCase().includes(q) ||
+          (a.folderName || "").toLowerCase().includes(q)
+        )
+      : albums;
+
+    els.albumGrid.innerHTML = "";
+    filtered.forEach((album) => {
+      const card = document.createElement("div");
+      card.className = "album-card";
+      card.tabIndex = 0;
+
+      const cov = document.createElement("div");
+      cov.className = "album-cover";
+      if (album.hasCover && bridge) {
+        const dataUrl = bridge.getAlbumCover(album.id);
+        if (dataUrl) {
+          const img = document.createElement("img");
+          img.src = dataUrl;
+          cov.appendChild(img);
+        } else {
+          cov.textContent = "VINYL";
+        }
+      } else {
+        cov.textContent = "VINYL";
+      }
+
+      const name = document.createElement("div");
+      name.className = "album-name";
+      name.textContent = album.title || album.folderName;
+
+      const sub = document.createElement("div");
+      sub.className = "album-sub";
+      sub.textContent = (album.artist || "Local") + " · " + album.trackCount + " faixas";
+
+      card.appendChild(cov);
+      card.appendChild(name);
+      card.appendChild(sub);
+
+      const playAlbum = () => {
+        if (bridge) bridge.playLocalAlbum(album.id, 0);
+        openTab("player");
+      };
+      card.addEventListener("click", playAlbum);
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playAlbum(); });
+
+      els.albumGrid.appendChild(card);
+    });
+  }
+
+  function maybeFetchLyrics(title, artist, album, duration) {
+    const qTitle = cleanMeta(title);
+    const qArtist = cleanMeta(artist);
+    const key = (qTitle + "|" + qArtist).toLowerCase();
+    if (!qTitle || key === lastLyricsKey) return;
+    lastLyricsKey = key;
+    parsedLrc = [];
+    plainLyrics = "";
+    els.lyricsBody.innerHTML = '<p class="lyrics-empty">Buscando letra...</p>';
+    els.deckLyricsBody.innerHTML = '<p class="lyrics-empty">Buscando letra...</p>';
+
+    const exactUrl = "https://lrclib.net/api/get?track_name=" + encodeURIComponent(qTitle) +
+      "&artist_name=" + encodeURIComponent(qArtist) +
+      (album ? "&album_name=" + encodeURIComponent(album) : "") +
+      (duration > 0 ? "&duration=" + Math.round(duration) : "");
+
+    fetch(exactUrl)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && (data.syncedLyrics || data.plainLyrics)) return data;
+        const searchQ = (qArtist && qArtist !== "Local Folder" && qArtist !== "Unknown Artist" ? qArtist + " " : "") + qTitle;
+        return fetch("https://lrclib.net/api/search?q=" + encodeURIComponent(searchQ))
+          .then((r2) => (r2.ok ? r2.json() : null))
+          .then((arr) => (Array.isArray(arr) && arr.length > 0 ? arr[0] : null));
+      })
+      .then((data) => {
+        if (lastLyricsKey !== key) return;
+        if (data && data.syncedLyrics) {
+          parsedLrc = parseLrc(data.syncedLyrics);
+          renderLyrics();
+        } else if (data && data.plainLyrics) {
+          plainLyrics = data.plainLyrics;
+          renderLyrics();
+        } else {
+          const msg = '<p class="lyrics-empty">Letra não encontrada para esta faixa.</p>';
+          els.lyricsBody.innerHTML = msg;
+          els.deckLyricsBody.innerHTML = msg;
+        }
+      })
+      .catch(() => {
+        if (lastLyricsKey === key) {
+          const msg = '<p class="lyrics-empty">Sem conexão para buscar letras.</p>';
+          els.lyricsBody.innerHTML = msg;
+          els.deckLyricsBody.innerHTML = msg;
+        }
+      });
+  }
+
+  function parseLrc(raw) {
+    const lines = [];
+    raw.split(/\r?\n/).forEach((line) => {
+      const m = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(line.trim());
+      if (m) {
+        const time = Number(m[1]) * 60 + Number(m[2]);
+        const text = m[3].trim();
+        if (text) lines.push({ time, text });
+      }
+    });
+    return lines;
+  }
+
+  function renderLyricsInto(container) {
+    container.innerHTML = "";
+    if (parsedLrc.length > 0) {
+      parsedLrc.forEach((item, idx) => {
+        const p = document.createElement("p");
+        p.className = "lyric-line";
+        p.dataset.idx = String(idx);
+        p.textContent = item.text;
+        container.appendChild(p);
+      });
+    } else if (plainLyrics) {
+      plainLyrics.split(/\r?\n/).forEach((line) => {
+        const p = document.createElement("p");
+        p.className = "lyric-line";
+        p.textContent = line || " ";
+        container.appendChild(p);
+      });
+    }
+  }
+
+  function renderLyrics() {
+    renderLyricsInto(els.lyricsBody);
+    renderLyricsInto(els.deckLyricsBody);
+  }
+
+  function updateActiveLyricLine(posSec) {
+    if (parsedLrc.length === 0) return;
+    let activeIdx = -1;
+    for (let i = 0; i < parsedLrc.length; i++) {
+      if (parsedLrc[i].time <= posSec + 0.3) activeIdx = i;
+      else break;
+    }
+    [els.lyricsBody, els.deckLyricsBody].forEach((container) => {
+      const nodes = container.querySelectorAll(".lyric-line");
+      nodes.forEach((node, idx) => {
+        const isAct = idx === activeIdx;
+        if (node.classList.contains("active") !== isAct) {
+          node.classList.toggle("active", isAct);
+          if (isAct && container.offsetParent !== null) {
+            node.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        }
+      });
+    });
+  }
+
+  window.__onSpinDeckBack = function () {
+    if (document.body.classList.contains("focus-mode")) {
+      setFocusMode(false);
+    } else if (!document.getElementById("tab-player").classList.contains("active")) {
+      openTab("player");
+    } else if (deckLyricsOpen) {
+      setDeckLyrics(false);
+    }
+  };
+
+  window.__onSpinDeckState = applyState;
+  window.__onSpinDeckLibrary = function (lib) {
+    currentLibrary = lib || currentLibrary;
+    renderLibrary();
+  };
+
+  if (bridge) {
+    try {
+      window.__onSpinDeckTidalStatus(JSON.parse(bridge.getTidalStatus()));
+      applyState(JSON.parse(bridge.getState()));
+      currentLibrary = JSON.parse(bridge.getLibrary());
+      renderLibrary();
+    } catch (e) {
+    }
+  }
+})();
