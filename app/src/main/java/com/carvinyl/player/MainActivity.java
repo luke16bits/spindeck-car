@@ -93,6 +93,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        LocalPlaybackService.flushResumeState();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         LocalPlaybackService.setUiListener(null);
         libraryManager.setScanListener(null);
@@ -138,7 +144,7 @@ public class MainActivity extends Activity {
     }
 
     private JSONObject buildCombinedState() {
-        JSONObject loc = LocalPlaybackService.getSnapshot();
+        JSONObject loc = LocalPlaybackService.getSnapshot(this);
         boolean locActive = loc.optBoolean("active", false);
 
         JSONObject root = new JSONObject();
@@ -412,22 +418,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playPause() {
-            LocalPlaybackService.control("playPause", 0);
+            LocalPlaybackService.control(MainActivity.this, "playPause", 0);
         }
 
         @JavascriptInterface
         public void next() {
-            LocalPlaybackService.control("next", 0);
+            LocalPlaybackService.control(MainActivity.this, "next", 0);
         }
 
         @JavascriptInterface
         public void prev() {
-            LocalPlaybackService.control("prev", 0);
+            LocalPlaybackService.control(MainActivity.this, "prev", 0);
         }
 
         @JavascriptInterface
         public void seek(double seconds) {
-            LocalPlaybackService.control("seek", seconds);
+            LocalPlaybackService.control(MainActivity.this, "seek", seconds);
         }
 
         @JavascriptInterface

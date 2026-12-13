@@ -25,6 +25,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
+import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -32,6 +33,8 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,9 +47,13 @@ public class LocalPlaybackService extends Service {
     private static final String TAG = "SpinDeckPlayback";
     private static final String CHANNEL_ID = "spindeck_playback";
     private static final int NOTIF_ID = 4701;
+    private static final String RESUME_FILE = "last_playback.json";
+    private static final Object RESUME_LOCK = new Object();
+    private static JSONObject cachedResumeJson;
 
     private static volatile LocalPlaybackService instance;
     private static volatile Listener uiListener;
+    private long lastResumeSaveMs = 0L;
 
     private MediaPlayer player;
     private ParcelFileDescriptor activePfd;
@@ -75,6 +82,11 @@ public class LocalPlaybackService extends Service {
         public void run() {
             if (isPlaying && player != null && isPrepared) {
                 emitState();
+                long now = System.currentTimeMillis();
+                if (now - lastResumeSaveMs >= 5000L) {
+                    lastResumeSaveMs = now;
+                    saveResumeStateAsync();
+                }
             }
             handler.postDelayed(this, 1000);
         }
@@ -108,9 +120,19 @@ public class LocalPlaybackService extends Service {
         }
     }
 
-    public static JSONObject getSnapshot() {
+    public static JSONObject getSnapshot(Context ctx) {
         LocalPlaybackService svc = instance;
-        return svc != null ? svc.buildSnapshot() : emptySnapshot();
+        if (svc != null) {
+            return svc.buildSnapshot();
+        }
+        return buildRestoredSnapshot(ctx);
+    }
+
+    public static void flushResumeState() {
+        LocalPlaybackService svc = instance;
+        if (svc != null) {
+            svc.handler.post(svc::saveResumeStateSync);
+        }
     }
 
     public static float getPitchFactor() {
@@ -158,9 +180,12 @@ public class LocalPlaybackService extends Service {
         }
     }
 
-    public static void control(String action, double seekSeconds) {
+    public static void control(Context ctx, String action, double seekSeconds) {
         LocalPlaybackService svc = instance;
-        if (svc == null) return;
+        if (svc == null) {
+            handleControlFromResume(ctx, action, seekSeconds);
+            return;
+        }
         svc.handler.post(() -> {
             switch (action) {
                 case "playPause":
@@ -259,7 +284,14 @@ public class LocalPlaybackService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        saveResumeStateSync();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
+        saveResumeStateSync();
         handler.removeCallbacks(ticker);
         bgExecutor.shutdownNow();
         releasePlayer();
@@ -283,6 +315,7 @@ public class LocalPlaybackService extends Service {
         sourceLabel = (label != null && !label.isEmpty()) ? label : "Local SD";
         currentIndex = Math.max(0, Math.min(index, currentTracks.length() - 1));
         pendingSeekMs = Math.max(0L, seekMs);
+        saveResumeStateAsync();
         playCurrentTrack();
     }
 
@@ -297,6 +330,7 @@ public class LocalPlaybackService extends Service {
         isPrepared = false;
         isPlaying = false;
         requestFocus();
+        saveResumeStateAsync();
 
         String tidalTrackId = track.optString("tidalTrackId");
         String uriStr = track.optString("uri");
@@ -378,6 +412,7 @@ public class LocalPlaybackService extends Service {
                 }
                 updateSystemSession();
                 emitState();
+                saveResumeStateAsync();
             });
             player.setOnCompletionListener(mp -> {
                 if (currentIndex + 1 < currentTracks.length()) {
@@ -458,6 +493,7 @@ public class LocalPlaybackService extends Service {
             } catch (Exception ignored) {
             }
             isPlaying = false;
+            saveResumeStateSync();
             updateSystemSession();
             emitState();
         }
@@ -502,6 +538,7 @@ public class LocalPlaybackService extends Service {
         if (player == null || !isPrepared) return;
         try {
             player.seekTo((int) Math.max(0L, ms));
+            saveResumeStateAsync();
             updateSystemSession();
             emitState();
         } catch (Exception ignored) {
@@ -509,6 +546,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void stopLocal() {
+        saveResumeStateSync();
         loadGeneration++;
         isPlaying = false;
         isPrepared = false;
@@ -681,6 +719,187 @@ public class LocalPlaybackService extends Service {
         } catch (Exception ignored) {
         }
         return obj;
+    }
+
+    private JSONObject createResumePayload() {
+        if (currentAlbum == null || currentTracks == null || currentTracks.length() == 0) {
+            return null;
+        }
+        long posMs = pendingSeekMs;
+        long durMs = 0L;
+        if (player != null && isPrepared) {
+            try {
+                posMs = Math.max(0L, player.getCurrentPosition());
+                int d = player.getDuration();
+                if (d > 0) durMs = d;
+            } catch (Exception ignored) {
+            }
+        }
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("album", currentAlbum);
+            obj.put("trackIndex", currentIndex);
+            obj.put("positionMs", posMs);
+            obj.put("durationMs", durMs);
+            obj.put("sourceLabel", sourceLabel);
+            obj.put("pitch", pitchFactor);
+            if (currentCoverUrl != null && currentCoverUrl.length() < 4096) {
+                obj.put("coverUrl", currentCoverUrl);
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return obj;
+    }
+
+    private void saveResumeStateAsync() {
+        final JSONObject payload = createResumePayload();
+        if (payload == null) return;
+        synchronized (RESUME_LOCK) {
+            cachedResumeJson = payload;
+        }
+        lastResumeSaveMs = System.currentTimeMillis();
+        bgExecutor.execute(() -> writeResumeFile(this, payload));
+    }
+
+    private void saveResumeStateSync() {
+        final JSONObject payload = createResumePayload();
+        if (payload == null) return;
+        synchronized (RESUME_LOCK) {
+            cachedResumeJson = payload;
+            writeResumeFile(this, payload);
+        }
+        lastResumeSaveMs = System.currentTimeMillis();
+    }
+
+    private static void writeResumeFile(Context ctx, JSONObject payload) {
+        synchronized (RESUME_LOCK) {
+            try {
+                File tmp = new File(ctx.getFilesDir(), RESUME_FILE + ".tmp");
+                File target = new File(ctx.getFilesDir(), RESUME_FILE);
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                if (!tmp.renameTo(target)) {
+                    try (FileOutputStream fos = new FileOutputStream(target)) {
+                        fos.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    tmp.delete();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static JSONObject loadResumeJson(Context ctx) {
+        synchronized (RESUME_LOCK) {
+            if (cachedResumeJson != null) return cachedResumeJson;
+            if (ctx == null) return null;
+            File f = new File(ctx.getFilesDir(), RESUME_FILE);
+            if (!f.exists()) return null;
+            try (FileInputStream fis = new FileInputStream(f)) {
+                byte[] buf = new byte[(int) f.length()];
+                int read = fis.read(buf);
+                if (read > 0) {
+                    cachedResumeJson = new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
+                    return cachedResumeJson;
+                }
+            } catch (Exception ignored) {
+            }
+            return null;
+        }
+    }
+
+    private static String resolveSavedCover(Context ctx, JSONObject saved, JSONObject album) {
+        String cover = saved.optString("coverUrl", "");
+        if (!cover.isEmpty() || ctx == null || album == null) return cover;
+        String albumId = album.optString("id", "");
+        if (albumId.isEmpty() || "tidal-queue".equals(albumId)) return "";
+        File cov = new File(new File(ctx.getCacheDir(), "album_covers"), albumId + ".jpg");
+        if (!cov.exists()) return "";
+        try (FileInputStream fis = new FileInputStream(cov)) {
+            byte[] bytes = new byte[(int) cov.length()];
+            int read = fis.read(bytes);
+            if (read > 0) {
+                return "data:image/jpeg;base64," + Base64.encodeToString(bytes, 0, read, Base64.NO_WRAP);
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private static JSONObject buildRestoredSnapshot(Context ctx) {
+        JSONObject saved = loadResumeJson(ctx);
+        if (saved == null) return emptySnapshot();
+        JSONObject album = saved.optJSONObject("album");
+        if (album == null) return emptySnapshot();
+        JSONArray tracks = album.optJSONArray("tracks");
+        if (tracks == null || tracks.length() == 0) return emptySnapshot();
+
+        int idx = Math.max(0, Math.min(saved.optInt("trackIndex", 0), tracks.length() - 1));
+        JSONObject track = tracks.optJSONObject(idx);
+        if (track == null) return emptySnapshot();
+
+        double posSec = Math.max(0.0, saved.optLong("positionMs", 0L) / 1000.0);
+        double durSec = track.optDouble("duration", 0.0);
+        long savedDurMs = saved.optLong("durationMs", 0L);
+        if (durSec <= 0 && savedDurMs > 0) durSec = savedDurMs / 1000.0;
+
+        String art = track.optString("artworkUrl", "");
+        if (art.isEmpty()) art = resolveSavedCover(ctx, saved, album);
+
+        String albName = track.optString("album", "");
+        if (albName.isEmpty()) albName = album.optString("title", "");
+
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("active", true);
+            obj.put("sourceName", saved.optString("sourceLabel", "Local SD"));
+            obj.put("albumId", album.optString("id", ""));
+            obj.put("album", albName);
+            obj.put("title", track.optString("title", ""));
+            obj.put("artist", track.optString("artist", album.optString("artist", "")));
+            obj.put("trackIndex", idx);
+            obj.put("tracks", tracks);
+            obj.put("isPlaying", false);
+            obj.put("position", posSec);
+            obj.put("duration", durSec);
+            obj.put("canSeek", true);
+            obj.put("pitch", saved.optDouble("pitch", 1.0));
+            obj.put("artworkUrl", art);
+            obj.put("error", "");
+        } catch (Exception ignored) {
+            return emptySnapshot();
+        }
+        return obj;
+    }
+
+    private static void handleControlFromResume(Context ctx, String action, double seekSeconds) {
+        if (ctx == null || "stop".equals(action)) return;
+        JSONObject saved = loadResumeJson(ctx);
+        if (saved == null) return;
+        JSONObject album = saved.optJSONObject("album");
+        if (album == null) return;
+        JSONArray tracks = album.optJSONArray("tracks");
+        if (tracks == null || tracks.length() == 0) return;
+
+        int len = tracks.length();
+        int idx = Math.max(0, Math.min(saved.optInt("trackIndex", 0), len - 1));
+        long posMs = Math.max(0L, saved.optLong("positionMs", 0L));
+        String label = saved.optString("sourceLabel", "Local SD");
+        String cover = resolveSavedCover(ctx, saved, album);
+
+        if ("playPause".equals(action)) {
+            new Handler(Looper.getMainLooper()).post(() -> playAlbumAtMs(ctx, album, idx, posMs, cover, label));
+        } else if ("next".equals(action)) {
+            new Handler(Looper.getMainLooper()).post(() -> playAlbumAtMs(ctx, album, (idx + 1) % len, 0L, cover, label));
+        } else if ("prev".equals(action)) {
+            int prevIdx = posMs > 4000L ? idx : (idx - 1 + len) % len;
+            new Handler(Looper.getMainLooper()).post(() -> playAlbumAtMs(ctx, album, prevIdx, 0L, cover, label));
+        } else if ("seek".equals(action)) {
+            long targetMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
+            new Handler(Looper.getMainLooper()).post(() -> playAlbumAtMs(ctx, album, idx, targetMs, cover, label));
+        }
     }
 
     private static JSONObject emptySnapshot() {

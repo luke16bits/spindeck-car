@@ -5,9 +5,9 @@ Player de vinil em alta definição para Android e centrais multimídia automoti
 ## Download direto (APK)
 - **Baixar APK direto (Latest):** [SpinDeck-latest.apk](https://github.com/luke16bits/spindeck-car/releases/latest/download/SpinDeck-latest.apk)
 - **Latest Releases:** https://github.com/luke16bits/spindeck-car/releases/latest
-- **Download direto (`v1.0.9`):** [SpinDeck-v1.0.9.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.9/SpinDeck-v1.0.9.apk)
+- **Download direto (`v1.0.10`):** [SpinDeck-v1.0.10.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.10/SpinDeck-v1.0.10.apk)
 
-## Recursos atuais (`v1.0.9`)
+## Recursos atuais (`v1.0.10`)
 - **3 Modos de Exibição:** Estúdio HD, Centro HD e **Vitrola Pura** (deck em tela inteira widescreen).
 - **Modelos de Vitrola:** *Crowley*, *Tora Natural*, *Motor Belt* (com correia e motor sincronizado), *Nakay*, *Prismática* (LED interativo), *Grafite*, *Studio Silver*, *Walnut* e *Smoked*.
 - **Lado A / Lado B + Flip 3D:** divide faixas do álbum automaticamente em 2 lados com sulcos reais separando as músicas e giro 3D ao virar o disco.
