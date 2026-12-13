@@ -6,6 +6,10 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,10 +34,14 @@ public final class AmbientAudioEngine {
     private static boolean playbackActive = false;
     private static boolean previewCrackle = false;
     private static boolean initializedFromPrefs = false;
+    private static volatile Context appContext;
 
     private AmbientAudioEngine() {}
 
     public static synchronized void initFromPrefs(Context ctx) {
+        if (ctx != null && appContext == null) {
+            appContext = ctx.getApplicationContext();
+        }
         if (initializedFromPrefs || ctx == null) return;
         initializedFromPrefs = true;
         SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -44,6 +52,7 @@ public final class AmbientAudioEngine {
 
     public static void setMixer(Context ctx, int crackle, int rain, int fire, boolean preview) {
         Context appCtx = ctx.getApplicationContext();
+        appContext = appCtx;
         int c = clampPct(crackle);
         int r = clampPct(rain);
         int f = clampPct(fire);
@@ -96,15 +105,17 @@ public final class AmbientAudioEngine {
             prev = previewCrackle;
         }
 
-        float cVol = (c > 0 && (play || prev)) ? (float) Math.pow(c / 100.0, 0.85) * 0.96f : 0f;
-        float rVol = r > 0 ? (float) Math.pow(r / 100.0, 0.85) * 0.85f : 0f;
-        float fVol = f > 0 ? (float) Math.pow(f / 100.0, 0.85) * 0.94f : 0f;
+        float cVol = (c > 0 && (play || prev)) ? (float) Math.pow(c / 100.0, 1.35) * 0.62f : 0f;
+        float rVol = r > 0 ? (float) Math.pow(r / 100.0, 1.25) * 0.72f : 0f;
+        float fVol = f > 0 ? (float) Math.pow(f / 100.0, 1.25) * 0.60f : 0f;
 
         if (cVol > 0f && crackleTrack == null) {
-            crackleTrack = createLoopedTrack(buildCracklePcm(4));
+            short[] pcm = loadPcmAsset("audio/crackle_loop.pcm");
+            crackleTrack = createLoopedTrack(pcm != null ? pcm : buildCracklePcm(4));
         }
         if (rVol > 0f && rainTrack == null) {
-            rainTrack = createLoopedTrack(buildRainPcm(3));
+            short[] pcm = loadPcmAsset("audio/rain_loop.pcm");
+            rainTrack = createLoopedTrack(pcm != null ? pcm : buildRainPcm(3));
         }
         if (fVol > 0f && fireTrack == null) {
             fireTrack = createLoopedTrack(buildFirePcm(3));
@@ -238,7 +249,28 @@ public final class AmbientAudioEngine {
             snapEnv *= 0.945;
             f[i] = (float) (rumble * 2.1 + snapSign * snapEnv * 0.72);
         }
-        return normalizeAndCrossfade(f, 0.88f);
+        return normalizeAndCrossfade(f, 0.55f);
+    }
+
+    private static short[] loadPcmAsset(String assetPath) {
+        Context ctx = appContext;
+        if (ctx == null) return null;
+        try (InputStream in = ctx.getAssets().open(assetPath)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(768 * 1024);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            byte[] raw = bos.toByteArray();
+            int sampleCount = raw.length / 2;
+            if (sampleCount < SAMPLE_RATE) return null;
+            short[] pcm = new short[sampleCount];
+            ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+            return pcm;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static short[] normalizeAndCrossfade(float[] f, float targetPeak) {

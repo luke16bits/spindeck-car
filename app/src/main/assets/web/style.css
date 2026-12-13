@@ -39,6 +39,18 @@ input:focus-visible,
   box-shadow: 0 0 14px var(--accent-glow);
 }
 
+input[type="range"].dpad-editing {
+  outline: 2px solid #ffd199;
+  outline-offset: 4px;
+  background: rgba(224, 131, 53, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(224, 131, 53, 0.45), 0 0 18px var(--accent-glow);
+}
+input[type="range"].dpad-editing::-webkit-slider-thumb {
+  transform: scale(1.22);
+  background: #ffd199;
+  border: 2px solid var(--accent);
+}
+
 /* Atmospheric Background */
 .room-bg-layer {
   position: fixed;

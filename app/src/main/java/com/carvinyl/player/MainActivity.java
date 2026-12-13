@@ -204,10 +204,19 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (pageLoaded && webView != null) {
-            webView.evaluateJavascript("window.__onSpinDeckBack && window.__onSpinDeckBack();", null);
+            webView.evaluateJavascript("window.__onSpinDeckBack ? window.__onSpinDeckBack() : 'exit';", value -> {
+                if (value == null || !value.contains("handled")) {
+                    exitAppFromBack();
+                }
+            });
             return;
         }
-        super.onBackPressed();
+        exitAppFromBack();
+    }
+
+    private void exitAppFromBack() {
+        LocalPlaybackService.flushResumeState();
+        finish();
     }
 
     private void handleIncomingOAuthIntent(Intent intent) {

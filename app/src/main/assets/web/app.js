@@ -2241,16 +2241,233 @@
     });
   }
 
+  // Fire TV Bluetooth Remote / D-Pad Navigation & Range Slider Escape
+  let lastRangePointerMs = 0;
+
+  function isElVisible(el) {
+    if (!el || el.disabled || el.classList.contains("hidden")) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function focusEl(el) {
+    if (!el || !isElVisible(el)) return false;
+    el.focus({ preventScroll: false });
+    if (typeof el.scrollIntoView === "function") {
+      try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (ignored) {}
+    }
+    return document.activeElement === el;
+  }
+
+  function getDockControls() {
+    const ids = ["dimmerBar", "btnPrev", "btnPlayPause", "btnNext", "seekBar", "volumeBar", "btnDockLyrics", "btnDockLayout"];
+    return ids.map((id) => document.getElementById(id)).filter(isElVisible);
+  }
+
+  function focusUpperFromDock() {
+    const layout = document.body.getAttribute("data-layout");
+    if (layout === "pure" && focusEl(document.getElementById("btnPureToStudio"))) return true;
+    if (document.body.classList.contains("focus-mode") && focusEl(document.getElementById("btnExitFocus"))) return true;
+    const activeTab = document.querySelector(".tab-view.active");
+    if (activeTab) {
+      if (activeTab.id === "tab-player") {
+        const candidates = [
+          document.querySelector("#localQueueBar .queue-chip.active"),
+          document.querySelector("#localQueueBar .queue-chip"),
+          document.getElementById("ttBtnStart"),
+          document.getElementById("btnQuickTidal"),
+          document.getElementById("btnFlipSide"),
+        ];
+        for (const c of candidates) {
+          if (focusEl(c)) return true;
+        }
+      } else {
+        const focusables = Array.from(activeTab.querySelectorAll('button, input, [tabindex="0"]')).filter(isElVisible);
+        if (focusables.length > 0 && focusEl(focusables[focusables.length - 1])) return true;
+      }
+    }
+    return focusEl(document.querySelector(".rail-btn.active")) || focusEl(document.querySelector(".rail-btn"));
+  }
+
+  function stepRangeValue(el, dir) {
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const cur = Number(el.value || 0);
+    const step = el.id === "seekBar" ? Math.max(5, Math.round(max / 30)) : 5;
+    const next = Math.max(min, Math.min(max, cur + dir * step));
+    if (next !== cur) {
+      el.value = String(next);
+      el.dataset.dpadPrevVal = el.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+
+  function clearRangeEditing(exceptEl) {
+    document.querySelectorAll('input[type="range"].dpad-editing').forEach((n) => {
+      if (n !== exceptEl) n.classList.remove("dpad-editing");
+    });
+  }
+
+  function toggleRangeEditing(el) {
+    if (!el) return;
+    clearRangeEditing(el);
+    const on = !el.classList.contains("dpad-editing");
+    el.classList.toggle("dpad-editing", on);
+    el.dataset.dpadPrevVal = el.value;
+    if (on) showDeckToast("Ajustando com ← / → (OK ou ↑ para sair)");
+  }
+
+  document.querySelectorAll('input[type="range"]').forEach((slider) => {
+    const markPtr = () => {
+      lastRangePointerMs = Date.now();
+      clearRangeEditing(null);
+    };
+    slider.addEventListener("pointerdown", markPtr, { passive: true });
+    slider.addEventListener("touchstart", markPtr, { passive: true });
+    slider.addEventListener("mousedown", markPtr, { passive: true });
+    slider.addEventListener("focus", () => {
+      slider.dataset.dpadPrevVal = slider.value;
+    });
+    slider.addEventListener("blur", () => {
+      slider.classList.remove("dpad-editing");
+    });
+    slider.addEventListener("click", (e) => {
+      if (Date.now() - lastRangePointerMs > 400) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (slider.dataset.dpadPrevVal != null && slider.value !== slider.dataset.dpadPrevVal) {
+          slider.value = slider.dataset.dpadPrevVal;
+        }
+        toggleRangeEditing(slider);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const t = e.target;
+    const key = e.key;
+    const kc = e.keyCode;
+
+    if (key === "Escape" || key === "BrowserBack" || key === "GoBack") {
+      if (window.__onSpinDeckBack() === "handled") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+
+    // Range sliders: never trap D-pad Up/Down/Left/Right
+    if (t && t.tagName === "INPUT" && t.type === "range") {
+      if (key === "Enter" || key === " " || kc === 13 || kc === 23) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleRangeEditing(t);
+        return;
+      }
+      if (key === "ArrowUp" || kc === 38) {
+        e.preventDefault();
+        e.stopPropagation();
+        t.classList.remove("dpad-editing");
+        if (t.closest(".bottom-dock")) {
+          focusUpperFromDock();
+        } else {
+          const mixers = [els.mixCrackle, els.mixRain, els.mixFire].filter(isElVisible);
+          const idx = mixers.indexOf(t);
+          if (idx > 0) focusEl(mixers[idx - 1]);
+          else focusEl(document.querySelector(".room-card.active") || document.querySelector(".room-card"));
+        }
+        return;
+      }
+      if (key === "ArrowDown" || kc === 40) {
+        e.preventDefault();
+        e.stopPropagation();
+        t.classList.remove("dpad-editing");
+        if (!t.closest(".bottom-dock")) {
+          const mixers = [els.mixCrackle, els.mixRain, els.mixFire].filter(isElVisible);
+          const idx = mixers.indexOf(t);
+          if (idx >= 0 && idx < mixers.length - 1) focusEl(mixers[idx + 1]);
+          else focusEl(els.chkAmbientExternal);
+        }
+        return;
+      }
+      if (key === "ArrowLeft" || key === "ArrowRight" || kc === 37 || kc === 39) {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = (key === "ArrowRight" || kc === 39) ? 1 : -1;
+        if (t.classList.contains("dpad-editing")) {
+          stepRangeValue(t, dir);
+        } else if (t.closest(".bottom-dock")) {
+          const dock = getDockControls();
+          const idx = dock.indexOf(t);
+          if (idx >= 0) {
+            if (dir < 0 && idx === 0) focusEl(document.querySelector(".rail-btn.active"));
+            else if (idx + dir >= 0 && idx + dir < dock.length) focusEl(dock[idx + dir]);
+          }
+        } else if (dir < 0) {
+          focusEl(document.querySelector(".rail-btn.active"));
+        } else {
+          toggleRangeEditing(t);
+        }
+        return;
+      }
+    }
+
+    // Bottom dock buttons: smooth D-pad Up escape & Left/Right rail integration
+    const dockBtn = t && t.closest ? t.closest(".bottom-dock button") : null;
+    if (dockBtn) {
+      if (key === "ArrowUp" || kc === 38) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusUpperFromDock();
+      } else if (key === "ArrowDown" || kc === 40) {
+        e.preventDefault();
+      } else if (key === "ArrowLeft" || key === "ArrowRight" || kc === 37 || kc === 39) {
+        const dir = (key === "ArrowRight" || kc === 39) ? 1 : -1;
+        const dock = getDockControls();
+        const idx = dock.indexOf(dockBtn);
+        if (idx >= 0) {
+          e.preventDefault();
+          if (dir < 0 && idx === 0) focusEl(document.querySelector(".rail-btn.active"));
+          else if (idx + dir >= 0 && idx + dir < dock.length) focusEl(dock[idx + dir]);
+        }
+      }
+    }
+  }, true);
+
   window.__onSpinDeckBack = function () {
+    const editingRange = document.querySelector('input[type="range"].dpad-editing');
+    if (editingRange) {
+      editingRange.classList.remove("dpad-editing");
+      return "handled";
+    }
+    const ae = document.activeElement;
+    if (ae && ae.tagName === "INPUT") {
+      if (ae.type === "range" && ae.closest(".bottom-dock")) {
+        focusUpperFromDock();
+        return "handled";
+      }
+      ae.blur();
+      focusEl(document.querySelector(".rail-btn.active"));
+      return "handled";
+    }
     if (document.body.getAttribute("data-layout") === "pure") {
       setLayout("studio");
-    } else if (document.body.classList.contains("focus-mode")) {
-      setFocusMode(false);
-    } else if (!document.getElementById("tab-player").classList.contains("active")) {
-      openTab("player");
-    } else if (deckLyricsOpen) {
-      setDeckLyrics(false);
+      return "handled";
     }
+    if (document.body.classList.contains("focus-mode")) {
+      setFocusMode(false);
+      return "handled";
+    }
+    if (deckLyricsOpen) {
+      setDeckLyrics(false);
+      return "handled";
+    }
+    if (!document.getElementById("tab-player").classList.contains("active")) {
+      openTab("player");
+      return "handled";
+    }
+    return "exit";
   };
 
   window.__onSpinDeckState = applyState;
