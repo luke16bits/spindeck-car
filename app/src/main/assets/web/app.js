@@ -16,7 +16,11 @@
     vinylCanvas: document.getElementById("vinylCanvas"),
     lyricsVinylCanvas: document.getElementById("lyricsVinylCanvas"),
     vinylDisc: document.getElementById("vinylDisc"),
+    platterWell: document.querySelector(".platter-well"),
     platterFlipWrap: document.getElementById("platterFlipWrap"),
+    slipmatLayer: document.getElementById("slipmatLayer"),
+    slipmatTextView: document.getElementById("slipmatTextView"),
+    slipmatTextInput: document.getElementById("slipmatTextInput"),
     lyricsFloatingDisc: document.getElementById("lyricsFloatingDisc"),
     lyricsRpmText: document.getElementById("lyricsRpmText"),
     lyricsAlbumSub: document.getElementById("lyricsAlbumSub"),
@@ -113,6 +117,12 @@
   let autoNextAlbum = localStorage.getItem("spindeck_autonext") !== "0";
   let ambientOnExternal = localStorage.getItem("spindeck_amb_ext") === "1";
   let librarySort = localStorage.getItem("spindeck_shelf_sort") || "az";
+  let discAngle = 0;
+  let spinVelocity = 0;
+  let lastSpinTick = performance.now();
+  let lastQueueSig = "";
+  let cracklePreviewUntil = 0;
+  let cracklePreviewTimer = null;
   let dimTimer = null;
   let toastTimer = null;
   let rainDrops = [];
@@ -140,6 +150,8 @@
     });
     if (tabName === "tidal" && tidalAccount.signedIn && els.tidalContentGrid.children.length === 0) {
       loadTidalTab(tidalTab);
+    } else if (tabName === "library") {
+      renderLibrary();
     }
   }
   document.querySelectorAll(".rail-btn[data-tab]").forEach((btn) => {
@@ -471,6 +483,54 @@
       fillBase(c1, c2);
       drawMarbleSwirls(ctx, cx, cy, R, rand, [c1, c2, c3, "rgba(255,255,255,0.22)"], 48);
       drawSplatterStreaks(ctx, cx, cy, R, rand, [c3, c1, "rgba(255,255,255,0.45)", c2], 64);
+    } else if (vinyl === "clear") {
+      fillBase("rgba(235, 244, 250, 0.24)", "rgba(195, 212, 224, 0.16)");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.22)", "rgba(180,210,230,0.12)"], 24);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    } else if (vinyl === "clear-splatter") {
+      fillBase("rgba(232, 240, 246, 0.24)", "rgba(190, 205, 218, 0.17)");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(255,255,255,0.18)", "rgba(210,225,240,0.1)"], 20);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, ["rgba(255,82,119,0.78)", "rgba(38,214,195,0.78)", "rgba(250,198,35,0.78)", "rgba(162,89,255,0.78)"], 82);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.36)";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    } else if (vinyl === "clear-purple") {
+      fillBase("rgba(154, 64, 228, 0.42)", "rgba(74, 18, 128, 0.36)");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(216,138,255,0.32)", "rgba(76,12,130,0.28)", "rgba(255,115,215,0.24)"], 38);
+      drawSplatterStreaks(ctx, cx, cy, R, rand, ["rgba(238,175,255,0.68)", "rgba(255,95,185,0.55)", "rgba(115,215,255,0.48)"], 56);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(235, 195, 255, 0.44)";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    } else if (vinyl === "coke-clear") {
+      fillBase("rgba(128, 218, 188, 0.38)", "rgba(38, 112, 92, 0.32)");
+      drawMarbleSwirls(ctx, cx, cy, R, rand, ["rgba(185,248,225,0.28)", "rgba(25,95,78,0.24)"], 34);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(205, 255, 238, 0.42)";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+
+    // Fine concentric microgrooves baked once into canvas (keeps runtime rotation at smooth 60fps!)
+    const isClearPressing = vinyl === "clear" || vinyl === "clear-splatter" || vinyl === "clear-purple" || vinyl === "coke-clear";
+    const grooveCount = 104;
+    for (let g = 0; g < grooveCount; g++) {
+      const gr = R * (0.37 + (g / grooveCount) * 0.57);
+      ctx.beginPath();
+      ctx.arc(cx, cy, gr, 0, Math.PI * 2);
+      ctx.strokeStyle = g % 2 === 0
+        ? (isClearPressing ? "rgba(255, 255, 255, 0.065)" : "rgba(255, 255, 255, 0.028)")
+        : (isClearPressing ? "rgba(15, 20, 26, 0.09)" : "rgba(0, 0, 0, 0.14)");
+      ctx.lineWidth = Math.max(0.8, size * 0.0016);
+      ctx.stroke();
     }
 
     // Physical track lead-out bands matching songs on the active side
@@ -480,13 +540,13 @@
         const ringR = R * (0.91 - (k / bands) * 0.49);
         ctx.beginPath();
         ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.42)";
+        ctx.strokeStyle = isClearPressing ? "rgba(0, 0, 0, 0.24)" : "rgba(0, 0, 0, 0.46)";
         ctx.lineWidth = Math.max(2, size * 0.0055);
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(cx, cy, ringR - size * 0.003, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.strokeStyle = isClearPressing ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.09)";
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -509,22 +569,66 @@
     renderVinylTexture(vinyl);
   }
 
+  function setSlipmat(mat) {
+    localStorage.setItem("spindeck_slipmat", mat);
+    if (els.slipmatLayer) els.slipmatLayer.setAttribute("data-slipmat", mat);
+    document.querySelectorAll("[data-set-slipmat]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setSlipmat === mat);
+    });
+  }
+
+  function setSlipmatText(txt) {
+    const clean = (txt || "").slice(0, 32);
+    localStorage.setItem("spindeck_slipmat_text", clean);
+    if (els.slipmatTextView) els.slipmatTextView.textContent = clean || "SPINDECK HI-FI";
+  }
+
   setRoom(localStorage.getItem("spindeck_room") || "warm-studio");
   setChassis(localStorage.getItem("spindeck_chassis") || "graphite");
   setLayout(localStorage.getItem("spindeck_layout") || "studio");
   setVinyl(localStorage.getItem("spindeck_vinyl") || "emerald");
+  setSlipmat(localStorage.getItem("spindeck_slipmat") || "charcoal");
+  const savedSlipText = localStorage.getItem("spindeck_slipmat_text") || "SPINDECK HI-FI";
+  if (els.slipmatTextInput) {
+    els.slipmatTextInput.value = savedSlipText;
+    els.slipmatTextInput.addEventListener("input", () => setSlipmatText(els.slipmatTextInput.value));
+  }
+  setSlipmatText(savedSlipText);
 
   document.querySelectorAll("[data-set-room]").forEach((b) => b.addEventListener("click", () => setRoom(b.dataset.setRoom)));
   document.querySelectorAll("[data-set-chassis]").forEach((b) => b.addEventListener("click", () => setChassis(b.dataset.setChassis)));
   document.querySelectorAll("[data-set-layout]").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.setLayout)));
   document.querySelectorAll("[data-set-vinyl]").forEach((b) => b.addEventListener("click", () => setVinyl(b.dataset.setVinyl)));
+  document.querySelectorAll("[data-set-slipmat]").forEach((b) => b.addEventListener("click", () => setSlipmat(b.dataset.setSlipmat)));
 
-  // RPM & Working Pitch Fader (±10%)
+  // Smooth 60 FPS GPU-accelerated Turntable Rotation Loop
+  function startSpinLoop() {
+    const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastSpinTick) / 1000));
+      lastSpinTick = now;
+
+      const playing = !!(currentState && currentState.track && currentState.track.isPlaying);
+      const targetVel = (playing && !isFlippingNow) ? (rpm45 ? 270 : 200) * pitchSpeed : 0;
+      spinVelocity += (targetVel - spinVelocity) * Math.min(1, dt * 9);
+
+      if (Math.abs(spinVelocity) > 0.25) {
+        discAngle = (discAngle + spinVelocity * dt) % 360;
+        const t = "translate3d(0,0,0) rotate(" + discAngle.toFixed(2) + "deg)";
+        if (els.vinylDisc && els.vinylDisc.offsetParent !== null) {
+          els.vinylDisc.style.transform = t;
+        }
+        if (els.lyricsFloatingDisc && els.lyricsFloatingDisc.offsetParent !== null) {
+          els.lyricsFloatingDisc.style.transform = t;
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  startSpinLoop();
+
   function syncDiscSpeed() {
-    const baseSec = rpm45 ? 1.33 : 1.8;
-    const dur = (baseSec / pitchSpeed).toFixed(3) + "s";
-    els.vinylDisc.style.animationDuration = dur;
-    if (els.lyricsFloatingDisc) els.lyricsFloatingDisc.style.animationDuration = dur;
+    // Speed is applied smoothly per-frame in startSpinLoop()
   }
 
   function applyRpm() {
@@ -590,25 +694,41 @@
     audioCtx = new AC();
     const sr = audioCtx.sampleRate;
 
-    const crackleBuf = audioCtx.createBuffer(1, sr * 2, sr);
+    const crackleBuf = audioCtx.createBuffer(1, sr * 4, sr);
     const cd = crackleBuf.getChannelData(0);
+    let pink0 = 0, pink1 = 0, pink2 = 0;
+    let popEnv = 0;
+    let popSign = 1;
     for (let i = 0; i < cd.length; i++) {
-      const pop = Math.random() < 0.0014 ? (Math.random() * 2 - 1) * 0.85 : 0;
-      const tick = Math.random() < 0.006 ? (Math.random() * 2 - 1) * 0.16 : 0;
-      const hiss = (Math.random() * 2 - 1) * 0.025;
-      cd[i] = pop + tick + hiss;
+      const w = Math.random() * 2 - 1;
+      pink0 = 0.996 * pink0 + w * 0.032;
+      pink1 = 0.98 * pink1 + w * 0.04;
+      pink2 = 0.9 * pink2 + w * 0.06;
+      if (Math.random() < 0.00055) {
+        popEnv = 0.42 + Math.random() * 0.58;
+        popSign = Math.random() < 0.5 ? 1 : -1;
+      } else if (Math.random() < 0.0022 && popEnv < 0.08) {
+        popEnv = 0.14 + Math.random() * 0.22;
+        popSign = Math.random() < 0.5 ? 1 : -1;
+      }
+      popEnv *= 0.968;
+      const surface = (pink0 + pink1 + pink2) * 0.14;
+      cd[i] = Math.max(-1, Math.min(1, surface + popSign * popEnv * (0.45 + Math.random() * 0.55)));
     }
     const cSrc = audioCtx.createBufferSource();
     cSrc.buffer = crackleBuf;
     cSrc.loop = true;
-    const cFilter = audioCtx.createBiquadFilter();
-    cFilter.type = "bandpass";
-    cFilter.frequency.value = 1900;
-    cFilter.Q.value = 0.7;
+    const cHp = audioCtx.createBiquadFilter();
+    cHp.type = "highpass";
+    cHp.frequency.value = 150;
+    const cLp = audioCtx.createBiquadFilter();
+    cLp.type = "lowpass";
+    cLp.frequency.value = 6800;
     crackleGain = audioCtx.createGain();
     crackleGain.gain.value = 0;
-    cSrc.connect(cFilter);
-    cFilter.connect(crackleGain);
+    cSrc.connect(cHp);
+    cHp.connect(cLp);
+    cLp.connect(crackleGain);
     crackleGain.connect(audioCtx.destination);
     cSrc.start();
 
@@ -662,7 +782,8 @@
     const anyOn = mix.crackle > 0 || mix.rain > 0 || mix.fire > 0;
     const trackPlaying = !!(currentState && currentState.track && currentState.track.isPlaying);
     const isLocal = currentState && currentState.activeKind === "local";
-    const allowCrackle = trackPlaying && (isLocal || ambientOnExternal);
+    const previewingCrackle = Date.now() < cracklePreviewUntil;
+    const allowCrackle = mix.crackle > 0 && ((trackPlaying && (isLocal || ambientOnExternal)) || previewingCrackle);
     const allowRoom = mix.rain > 0 || mix.fire > 0;
 
     if (!anyOn || (!allowCrackle && !allowRoom)) {
@@ -680,7 +801,7 @@
       if (!audioCtx) return;
       if (audioCtx.state === "suspended") audioCtx.resume();
       const t = audioCtx.currentTime;
-      crackleGain.gain.setTargetAtTime(allowCrackle ? (mix.crackle / 100) * 0.24 : 0, t, 0.2);
+      crackleGain.gain.setTargetAtTime(allowCrackle ? (mix.crackle / 100) * 0.58 : 0, t, 0.14);
       rainGain.gain.setTargetAtTime((mix.rain / 100) * 0.35, t, 0.2);
       fireGain.gain.setTargetAtTime((mix.fire / 100) * 0.42, t, 0.2);
     } catch (e) {
@@ -694,6 +815,11 @@
       mix[key] = Number(el.value);
       valEl.textContent = mix[key] + "%";
       localStorage.setItem(storageKey, String(mix[key]));
+      if (key === "crackle") {
+        cracklePreviewUntil = Date.now() + 3500;
+        clearTimeout(cracklePreviewTimer);
+        cracklePreviewTimer = setTimeout(updateAmbientAudio, 3600);
+      }
       updateAmbientAudio();
     });
   }
@@ -1085,6 +1211,7 @@
     els.tonearm.style.transform = "";
     els.tonearm.classList.remove("engaged");
     els.tonearm.classList.add("resting");
+    if (els.platterWell) els.platterWell.classList.add("flip-active");
     els.platterFlipWrap.classList.remove("flipping");
     void els.platterFlipWrap.offsetWidth;
     els.platterFlipWrap.classList.add("flipping");
@@ -1098,6 +1225,7 @@
     }, 350);
     setTimeout(() => {
       els.platterFlipWrap.classList.remove("flipping");
+      if (els.platterWell) els.platterWell.classList.remove("flip-active");
       isFlippingNow = false;
       if (currentState) applyState(currentState);
     }, 760);
@@ -1123,11 +1251,15 @@
     }, 360);
   }
 
-  // Interactive Tonearm Dragging (drag needle across grooves to switch tracks or scrub)
+  // Interactive Tonearm Dragging (drag needle across grooves, or drag back to pivot to cancel!)
   function initTonearmDrag() {
     const grab = els.tonearmGrab;
     const plinth = document.getElementById("plinth");
     if (!grab || !plinth) return;
+
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragMoved = false;
 
     const handleTonearmMove = (clientX, clientY) => {
       const rect = plinth.getBoundingClientRect();
@@ -1137,13 +1269,29 @@
       const ly = (clientY - rect.top) / Math.max(0.2, scaleY);
       const vx = lx - 540;
       const vy = ly - 76;
+      const distToPivot = Math.hypot(vx, vy);
+
+      // Dragging up/right toward the tonearm gimbal pivot cleanly CANCELS the action
+      if (distToPivot < 122 || ly < 148 || lx > 578) {
+        pendingNeedleTarget = { cancel: true };
+        els.tonearm.style.transform = "rotate(-10deg)";
+        if (els.needleHud) {
+          els.needleHud.textContent = "Cancelar (solte para manter faixa atual)";
+          els.needleHud.classList.add("cancel");
+          els.needleHud.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (els.needleHud) els.needleHud.classList.remove("cancel");
+
       const ptrAngle = Math.atan2(vy, vx) * (180 / Math.PI);
       const rotDeg = Math.max(-10, Math.min(47, ptrAngle - 99.83));
       els.tonearm.style.transform = "rotate(" + rotDeg.toFixed(2) + "deg)";
 
       const track = currentState && currentState.track ? currentState.track : null;
       const tracks = track && Array.isArray(track.tracks) ? track.tracks : [];
-      if (rotDeg < 8) {
+      if (rotDeg < 5) {
         pendingNeedleTarget = { pause: true };
         if (els.needleHud) {
           els.needleHud.textContent = "Agulha levantada · solte para pausar";
@@ -1183,16 +1331,22 @@
       e.stopPropagation();
       e.preventDefault();
       needleDragging = true;
-      pendingNeedleTarget = null;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      pendingNeedleTarget = { cancel: true };
       els.tonearm.classList.add("dragging");
       els.tonearm.classList.remove("resting", "engaged");
       grab.setPointerCapture(e.pointerId);
-      handleTonearmMove(e.clientX, e.clientY);
     });
 
     grab.addEventListener("pointermove", (e) => {
       if (!needleDragging) return;
       e.stopPropagation();
+      if (!dragMoved) {
+        if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) < 12) return;
+        dragMoved = true;
+      }
       handleTonearmMove(e.clientX, e.clientY);
     });
 
@@ -1200,10 +1354,13 @@
       if (!needleDragging) return;
       needleDragging = false;
       els.tonearm.classList.remove("dragging");
-      if (els.needleHud) els.needleHud.classList.add("hidden");
+      if (els.needleHud) {
+        els.needleHud.classList.add("hidden");
+        els.needleHud.classList.remove("cancel");
+      }
       const tgt = pendingNeedleTarget;
       pendingNeedleTarget = null;
-      if (!tgt || !bridge) {
+      if (!dragMoved || !tgt || tgt.cancel || !bridge) {
         if (currentState) applyState(currentState);
         return;
       }
@@ -1457,18 +1614,24 @@
     els.iconPlay.classList.toggle("hidden", isPlaying);
     els.iconPause.classList.toggle("hidden", !isPlaying);
 
-    if (document.getElementById("tab-library").classList.contains("active")) {
-      renderLibrary();
-    }
     updateAmbientAudio();
   }
 
   function renderLocalQueue(track) {
     if (!track || !Array.isArray(track.tracks) || track.tracks.length === 0) {
       els.localQueueBar.classList.add("hidden");
+      lastQueueSig = "";
       return;
     }
     els.localQueueBar.classList.remove("hidden");
+    const sig = (track.albumId || track.album || "") + "|" + track.tracks.length;
+    if (sig === lastQueueSig && els.localQueueBar.children.length === track.tracks.length) {
+      Array.from(els.localQueueBar.children).forEach((btn, idx) => {
+        btn.classList.toggle("active", idx === track.trackIndex);
+      });
+      return;
+    }
+    lastQueueSig = sig;
     els.localQueueBar.innerHTML = "";
     track.tracks.forEach((t, idx) => {
       const btn = document.createElement("button");

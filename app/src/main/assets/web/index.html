@@ -148,10 +148,12 @@
               <div class="strobe-dots-ring"></div>
               <div id="platterFlipWrap" class="platter-flip-wrap">
                 <div class="platter-rim">
-                  <div id="vinylDisc" class="vinyl-disc paused" title="Duplo toque para virar Lado A / B">
+                  <div id="slipmatLayer" class="slipmat-layer" data-slipmat="charcoal">
+                    <div class="slipmat-ring"></div>
+                    <span id="slipmatTextView" class="slipmat-text">SPINDECK HI-FI</span>
+                  </div>
+                  <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
                     <canvas id="vinylCanvas" class="vinyl-canvas" width="640" height="640"></canvas>
-                    <div class="vinyl-grooves"></div>
-                    <div class="vinyl-sheen"></div>
                     <div class="vinyl-label">
                       <img id="labelArt" src="" alt="" />
                       <div id="labelFallback" class="label-fallback">
@@ -163,6 +165,7 @@
                       <div class="spindle"></div>
                     </div>
                   </div>
+                  <div class="vinyl-sheen"></div>
                 </div>
               </div>
             </div>
@@ -264,19 +267,20 @@
             </div>
           </div>
           <div class="lyrics-vinyl-stage">
-            <div id="lyricsFloatingDisc" class="lyrics-floating-disc paused" title="Toque para Play/Pause · Duplo toque para virar Lado A/B">
-              <canvas id="lyricsVinylCanvas" class="vinyl-canvas" width="420" height="420"></canvas>
-              <div class="vinyl-grooves"></div>
-              <div class="vinyl-sheen"></div>
-              <div class="vinyl-label lyrics-center-label">
-                <img id="lyricsArt" src="" alt="" />
-                <div id="lyricsLabelFallback" class="label-fallback">
-                  <span class="label-brand">SPINDECK</span>
-                  <span class="label-rpm" id="lyricsRpmText">33⅓</span>
+            <div class="lyrics-disc-wrap">
+              <div id="lyricsFloatingDisc" class="lyrics-floating-disc" title="Toque para Play/Pause · Duplo toque para virar Lado A/B">
+                <canvas id="lyricsVinylCanvas" class="vinyl-canvas" width="420" height="420"></canvas>
+                <div class="vinyl-label lyrics-center-label">
+                  <img id="lyricsArt" src="" alt="" />
+                  <div id="lyricsLabelFallback" class="label-fallback">
+                    <span class="label-brand">SPINDECK</span>
+                    <span class="label-rpm" id="lyricsRpmText">33⅓</span>
+                  </div>
+                  <div class="label-press-ring"></div>
+                  <div class="spindle"></div>
                 </div>
-                <div class="label-press-ring"></div>
-                <div class="spindle"></div>
               </div>
+              <div class="vinyl-sheen"></div>
             </div>
             <div id="lyricsTrackTitle" class="lyrics-track-title">Letras sincronizadas</div>
             <div id="lyricsTrackArtist" class="lyrics-track-artist">LRCLIB · Toque uma linha para avançar</div>
@@ -334,12 +338,27 @@
               <button class="swatch-btn active" data-set-vinyl="emerald"><span class="sw sw-emerald"></span>Esmeralda</button>
               <button class="swatch-btn" data-set-vinyl="amber"><span class="sw sw-amber"></span>Âmbar</button>
               <button class="swatch-btn" data-set-vinyl="cream"><span class="sw sw-cream"></span>Creme</button>
-              <button class="swatch-btn" data-set-vinyl="splatter"><span class="sw sw-splatter"></span>Clear Splatter</button>
+              <button class="swatch-btn" data-set-vinyl="splatter"><span class="sw sw-splatter"></span>Creme Splatter</button>
               <button class="swatch-btn" data-set-vinyl="nebula"><span class="sw sw-nebula"></span>Nebula</button>
               <button class="swatch-btn" data-set-vinyl="split"><span class="sw sw-split"></span>Half Split</button>
               <button class="swatch-btn" data-set-vinyl="tricolor"><span class="sw sw-tricolor"></span>Pinwheel</button>
               <button class="swatch-btn" data-set-vinyl="cornetto"><span class="sw sw-cornetto"></span>Starburst</button>
               <button class="swatch-btn" data-set-vinyl="adaptive"><span class="sw sw-adaptive"></span>Auto Capa</button>
+              <button class="swatch-btn" data-set-vinyl="clear"><span class="sw sw-clear"></span>Cristal</button>
+              <button class="swatch-btn" data-set-vinyl="clear-splatter"><span class="sw sw-clear-splatter"></span>Cristal Splatter</button>
+              <button class="swatch-btn" data-set-vinyl="clear-purple"><span class="sw sw-clear-purple"></span>Roxo Transp.</button>
+              <button class="swatch-btn" data-set-vinyl="coke-clear"><span class="sw sw-coke-clear"></span>Coke Glass</button>
+            </div>
+
+            <h3>Feltro (Slipmat) & Texto</h3>
+            <div class="slipmat-controls">
+              <div class="slipmat-grid">
+                <button class="chip-btn active" data-set-slipmat="charcoal">Feltro Escuro</button>
+                <button class="chip-btn" data-set-slipmat="cream">Feltro Creme</button>
+                <button class="chip-btn" data-set-slipmat="cork">Cortiça</button>
+                <button class="chip-btn" data-set-slipmat="burgundy">Veludo Vinho</button>
+              </div>
+              <input id="slipmatTextInput" class="search-input slipmat-input" type="text" maxlength="32" placeholder="Texto no feltro (ex: SPINDECK HI-FI)" />
             </div>
           </div>
 
