@@ -2168,35 +2168,122 @@ input[type="range"]::-webkit-slider-thumb {
 .setting-actions { display: flex; flex-direction: column; gap: 8px; }
 .status-note { font-size: 12px; color: var(--accent); }
 
-/* Responsive tuning for 7-inch car head units (1280x720 and tighter CSS viewports) */
-@media (max-width: 1180px), (max-height: 700px) {
+/* Low-GPU / Car Headunit Eco Mode (auto-enabled on 30 FPS or low frame rate) */
+body.perf-eco .left-rail,
+body.perf-eco .bottom-dock,
+body.perf-eco .needle-hud,
+body.perf-eco .deck-toast,
+body.perf-eco .update-toast,
+body.perf-eco .pure-exit-dock,
+body.perf-eco .deck-lyrics-panel,
+body.perf-eco .glass-card,
+body.perf-eco .style-card,
+body.perf-eco .setting-card,
+body.perf-eco .tidal-hero,
+body.perf-eco .search-input,
+body.perf-eco .action-btn,
+body.perf-eco .top-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(18, 15, 13, 0.9) !important;
+}
+body.perf-eco .action-btn.primary {
+  background: var(--accent) !important;
+}
+body.perf-eco .cover-blur-bg {
+  filter: saturate(1.15) brightness(0.32) !important;
+}
+body.perf-eco .timber-slab-svg,
+body.perf-eco .strobe-dots-ring,
+body.perf-eco .prism-plinth-svg .prism-glow-line {
+  filter: none !important;
+}
+body.perf-eco .room-photo-bg {
+  filter: brightness(0.68) !important;
+}
+
+.perf-btn-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.perf-btn-row .chip-btn {
+  padding: 9px 6px;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Responsive tuning for 7-inch car head units (bigger touch targets + proportional turntable) */
+@media (max-width: 1240px), (max-height: 760px) {
   .studio-frame { padding: 10px 12px; gap: 12px; }
-  .left-rail { width: 58px; padding: 8px 4px; gap: 4px; }
-  .rail-btn { width: 48px; padding: 5px 2px; font-size: 9.5px; }
-  .stage-column { gap: 8px; }
-  .deck-stage { gap: 12px; padding: 0; }
-  .sleeve-panel { flex: 0 0 245px; gap: 7px; padding-left: 2px; }
-  .sleeve-wrapper { width: 175px; height: 175px; }
-  .track-title { font-size: 20px; }
+  .left-rail {
+    width: 82px;
+    padding: 8px 6px;
+    gap: 5px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .left-rail::-webkit-scrollbar { display: none; }
+  .rail-btn {
+    width: 70px;
+    min-height: 50px;
+    padding: 6px 3px;
+    font-size: 11px;
+    gap: 3px;
+    border-radius: 16px;
+  }
+  .rail-btn svg { width: 22px; height: 22px; }
+  .stage-column { gap: 10px; }
+  .deck-stage { gap: 10px; padding: 0; }
+  .sleeve-panel { flex: 0 0 218px; gap: 6px; padding-left: 2px; }
+  .sleeve-wrapper { width: 152px; height: 152px; }
+  .track-title { font-size: 19px; }
   .track-artist { font-size: 13px; }
-  .bottom-dock { height: 48px; padding: 0 12px; gap: 9px; }
-  .dock-dimmer { flex: 0 0 120px; }
-  .dock-vol { flex: 0 0 110px; }
-  .dock-pill { padding: 5px 11px; font-size: 11px; }
+  .bottom-dock { height: 64px; padding: 0 14px; gap: 10px; border-radius: 30px; }
+  .dock-icon-btn {
+    width: 46px;
+    height: 46px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .dock-icon-btn svg { width: 25px; height: 25px; }
+  .dock-play-btn { width: 52px; height: 52px; }
+  .dock-play-btn svg { width: 28px; height: 28px; }
+  .dock-dimmer { flex: 0 0 106px; gap: 6px; }
+  .dock-vol { flex: 0 0 102px; gap: 6px; }
+  .dock-progress { min-width: 110px; gap: 7px; }
+  .dock-pill { padding: 9px 14px; min-height: 40px; font-size: 12.5px; }
+  input[type="range"] { height: 6px; }
+  input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; }
   .pure-exit-dock { right: 24px; bottom: 20px; }
   .style-columns { gap: 12px; }
   .style-card, .setting-card { padding: 13px; gap: 8px; }
   .room-card { height: 48px; }
-  .lyrics-floating-disc, .lyrics-disc-wrap { width: 220px; height: 220px; }
-  .lyric-line { font-size: 22px; margin: 10px 0; }
+  .lyrics-floating-disc, .lyrics-disc-wrap { width: 210px; height: 210px; }
+  .lyric-line { font-size: 21px; margin: 10px 0; }
   .settings-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px), (max-height: 560px) {
+  .studio-frame { padding: 8px 10px; gap: 9px; }
+  .left-rail { width: 76px; padding: 6px 4px; gap: 3px; }
+  .rail-btn { width: 66px; min-height: 45px; padding: 4px 2px; font-size: 10.5px; gap: 2px; }
+  .rail-btn svg { width: 20px; height: 20px; }
   .style-columns { grid-template-columns: 1fr; }
-  .sleeve-panel { flex: 0 0 205px; }
-  .sleeve-wrapper { width: 145px; height: 145px; }
-  .dock-dimmer { flex: 0 0 92px; }
+  .sleeve-panel { flex: 0 0 188px; gap: 5px; }
+  .sleeve-wrapper { width: 128px; height: 128px; }
+  .track-title { font-size: 17px; }
+  .bottom-dock { height: 60px; padding: 0 10px; gap: 7px; }
+  .dock-icon-btn { width: 42px; height: 42px; }
+  .dock-icon-btn svg { width: 23px; height: 23px; }
+  .dock-play-btn { width: 48px; height: 48px; }
+  .dock-play-btn svg { width: 26px; height: 26px; }
+  .dock-dimmer { flex: 0 0 84px; }
+  .dock-label { font-size: 11px; }
+  .dock-vol { flex: 0 0 86px; }
+  .dock-progress { min-width: 90px; gap: 5px; }
+  .time-label { width: 32px; font-size: 11px; }
+  .dock-pill { padding: 7px 11px; min-height: 38px; font-size: 11.5px; }
 }
 @media (max-width: 720px) {
   .dock-dimmer { display: none; }

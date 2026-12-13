@@ -97,6 +97,7 @@
     tidalContentGrid: document.getElementById("tidalContentGrid"),
     tidalSearchInput: document.getElementById("tidalSearchInput"),
     appVersionLabel: document.getElementById("appVersionLabel"),
+    perfStatusText: document.getElementById("perfStatusText"),
     btnCheckUpdate: document.getElementById("btnCheckUpdate"),
     btnInstallUpdate: document.getElementById("btnInstallUpdate"),
     updateStatusText: document.getElementById("updateStatusText"),
@@ -132,10 +133,16 @@
   let librarySort = localStorage.getItem("spindeck_shelf_sort") || "az";
   let slipmatCurved = localStorage.getItem("spindeck_slipmat_curve") !== "flat";
   let slipmatSpin = localStorage.getItem("spindeck_slipmat_spin") !== "static";
+  let perfMode = localStorage.getItem("spindeck_perf_mode") || "auto";
+  if (perfMode !== "auto" && perfMode !== "60" && perfMode !== "30") perfMode = "auto";
+  let autoEcoTriggered = typeof navigator !== "undefined" && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 2;
+  let emaFrameMs = 16.6;
+  let perfWarmFrames = 0;
   let discAngle = 0;
   let pulleyAngle = 0;
   let spinVelocity = 0;
-  let lastSpinTick = performance.now();
+  let lastRawTick = performance.now();
+  let lastRenderTick = performance.now();
   let lastQueueSig = "";
   let cracklePreviewUntil = 0;
   let cracklePreviewTimer = null;
@@ -331,12 +338,12 @@
 
     let scale = 1.0;
     if (els.turntableStage && els.turntableStage.clientWidth > 100 && els.turntableStage.clientHeight > 100) {
-      const maxCap = layout === "center" ? 1.15 : 1.0;
+      const maxCap = layout === "center" ? 1.12 : 0.96;
       scale = Math.min(maxCap, (els.turntableStage.clientWidth - 10) / 640, (els.turntableStage.clientHeight - 10) / 484);
     } else {
-      scale = Math.min(1.0, (vw - 320) / 640, (vh - 96) / 484);
+      scale = Math.min(0.96, (vw - 320) / 640, (vh - 108) / 484);
     }
-    scale = Math.max(0.52, scale);
+    scale = Math.max(0.42, scale);
     document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
     document.documentElement.style.setProperty("--core-scale", "1");
   }
@@ -762,13 +769,73 @@
   document.querySelectorAll("[data-set-vinyl]").forEach((b) => b.addEventListener("click", () => setVinyl(b.dataset.setVinyl)));
   document.querySelectorAll("[data-set-slipmat]").forEach((b) => b.addEventListener("click", () => setSlipmat(b.dataset.setSlipmat)));
 
-  // Smooth 60 FPS GPU-accelerated Turntable Rotation Loop
+  function getEffectiveFps() {
+    if (perfMode === "30") return 30;
+    if (perfMode === "60") return 60;
+    return autoEcoTriggered ? 30 : 60;
+  }
+
+  function applyPerfMode() {
+    const fps = getEffectiveFps();
+    document.body.classList.toggle("perf-eco", fps === 30);
+    document.querySelectorAll("[data-set-perf]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.setPerf === perfMode);
+    });
+    if (els.perfStatusText) {
+      if (perfMode === "30") {
+        els.perfStatusText.textContent = "Modo atual: 30 FPS fixo (GPU Eco ativo)";
+      } else if (perfMode === "60") {
+        els.perfStatusText.textContent = "Modo atual: 60 FPS fixo (Qualidade máxima)";
+      } else if (autoEcoTriggered) {
+        els.perfStatusText.textContent = "Modo atual: Automático → 30 FPS (GPU Eco ativado p/ fluidez)";
+      } else {
+        els.perfStatusText.textContent = "Modo atual: Automático → 60 FPS (monitorando quadros)";
+      }
+    }
+  }
+
+  function setPerfMode(mode) {
+    perfMode = mode === "60" || mode === "30" ? mode : "auto";
+    localStorage.setItem("spindeck_perf_mode", perfMode);
+    if (perfMode === "auto") {
+      autoEcoTriggered = typeof navigator !== "undefined" && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 2;
+      emaFrameMs = 16.6;
+      perfWarmFrames = 0;
+    }
+    applyPerfMode();
+  }
+  document.querySelectorAll("[data-set-perf]").forEach((b) => b.addEventListener("click", () => setPerfMode(b.dataset.setPerf)));
+  applyPerfMode();
+
+  // Adaptive 60 / 30 FPS GPU-accelerated Turntable Rotation Loop
   function startSpinLoop() {
     const tick = (now) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastSpinTick) / 1000));
-      lastSpinTick = now;
+      const rawDtMs = now - lastRawTick;
+      lastRawTick = now;
 
       const playing = !!(currentState && currentState.track && currentState.track.isPlaying);
+      if (perfMode === "auto" && !autoEcoTriggered && playing && !isFlippingNow && !document.hidden && rawDtMs > 5 && rawDtMs < 250) {
+        perfWarmFrames += 1;
+        if (perfWarmFrames > 12) {
+          emaFrameMs = emaFrameMs * 0.9 + rawDtMs * 0.1;
+          if (perfWarmFrames > 48 && emaFrameMs > 23.5) {
+            autoEcoTriggered = true;
+            applyPerfMode();
+          }
+        }
+      }
+
+      const fps = getEffectiveFps();
+      const minStepMs = fps === 30 ? 31.5 : 0;
+      const sinceRender = now - lastRenderTick;
+      if (minStepMs > 0 && sinceRender < minStepMs && (Math.abs(spinVelocity) > 0.25 || (playing && !isFlippingNow))) {
+        requestAnimationFrame(tick);
+        return;
+      }
+
+      const dt = Math.min(0.1, Math.max(0.001, sinceRender / 1000));
+      lastRenderTick = now;
+
       const targetVel = (playing && !isFlippingNow) ? (rpm45 ? 270 : 200) * pitchSpeed : 0;
       spinVelocity += (targetVel - spinVelocity) * Math.min(1, dt * 9);
 
@@ -1024,12 +1091,20 @@
       r: 2 + Math.random() * 4,
       alpha: 0.08 + Math.random() * 0.16
     }));
-    const frame = () => {
+    let lastAmbientTick = 0;
+    const frame = (now) => {
       const r = document.body.getAttribute("data-room");
       if (r !== "rainy" && r !== "midnight") {
         canvasRaf = null;
         return;
       }
+      const eco = document.body.classList.contains("perf-eco");
+      if (eco && now - lastAmbientTick < 44) {
+        canvasRaf = requestAnimationFrame(frame);
+        return;
+      }
+      lastAmbientTick = now;
+      const limit = eco ? 20 : rainDrops.length;
       if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
@@ -1038,12 +1113,13 @@
       if (r === "rainy") {
         ctx.strokeStyle = "rgba(180, 215, 240, 0.18)";
         ctx.lineWidth = 1.2;
-        for (const d of rainDrops) {
+        for (let i = 0; i < limit; i++) {
+          const d = rainDrops[i];
           ctx.beginPath();
           ctx.moveTo(d.x, d.y);
           ctx.lineTo(d.x - 2, d.y + d.len);
           ctx.stroke();
-          d.y += d.spd * 2.2;
+          d.y += d.spd * (eco ? 3.2 : 2.2);
           d.x -= 0.4;
           if (d.y > canvas.height) {
             d.y = -20;
@@ -1051,12 +1127,13 @@
           }
         }
       } else if (r === "midnight") {
-        for (const d of rainDrops) {
+        for (let i = 0; i < limit; i++) {
+          const d = rainDrops[i];
           ctx.fillStyle = "rgba(135, 185, 255, " + (d.alpha * 0.5) + ")";
           ctx.beginPath();
           ctx.arc(d.x, d.y, d.r * 3, 0, Math.PI * 2);
           ctx.fill();
-          d.y -= d.spd * 0.18;
+          d.y -= d.spd * (eco ? 0.28 : 0.18);
           if (d.y < -30) {
             d.y = canvas.height + 30;
             d.x = Math.random() * canvas.width;

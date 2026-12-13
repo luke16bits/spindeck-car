@@ -5,9 +5,9 @@ Player de vinil em alta definição para Android e centrais multimídia automoti
 ## Download direto (APK)
 - **Baixar APK direto (Latest):** [SpinDeck-latest.apk](https://github.com/luke16bits/spindeck-car/releases/latest/download/SpinDeck-latest.apk)
 - **Latest Releases:** https://github.com/luke16bits/spindeck-car/releases/latest
-- **Download direto (`v1.0.5`):** [SpinDeck-v1.0.5.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.5/SpinDeck-v1.0.5.apk)
+- **Download direto (`v1.0.6`):** [SpinDeck-v1.0.6.apk](https://github.com/luke16bits/spindeck-car/releases/download/v1.0.6/SpinDeck-v1.0.6.apk)
 
-## Recursos atuais (`v1.0.5`)
+## Recursos atuais (`v1.0.6`)
 - **3 Modos de Exibição:** Estúdio HD, Centro HD e **Vitrola Pura** (deck em tela inteira widescreen).
 - **Modelos de Vitrola:** *Crowley*, *Tora Natural*, *Motor Belt* (com correia e motor sincronizado), *Nakay*, *Prismática* (LED interativo), *Grafite*, *Studio Silver*, *Walnut* e *Smoked*.
 - **Lado A / Lado B + Flip 3D:** divide faixas do álbum automaticamente em 2 lados com sulcos reais separando as músicas e giro 3D ao virar o disco.
@@ -15,6 +15,7 @@ Player de vinil em alta definição para Android e centrais multimídia automoti
 - **Edições de Vinil & Slipmat:** categorias *Clássicas*, *Misturadas*, *Marmorizadas* e *Transparentes*, além de feltro/cortiça com texto reto ou curvado (fixo ou girando junto).
 - **Estante (`Shelf`) & Letras:** capas com vinil lateral, troca automática para o próximo disco ao fim do Lado B, e letras sincronizadas via LRCLIB com disco girando ao lado.
 - **TIDAL integrado + Pasta local/SD:** reprodução local com permissões mínimas (apenas acesso a arquivos de áudio) e streaming TIDAL com suporte a manifestos DASH locais.
+- **Desempenho adaptativo & layout 7":** alternância automática (ou manual) entre **60 FPS** e **30 FPS (GPU Eco)** para centrais com 2 GB de RAM, e barra inferior/lateral ampliada para telas de 7 polegadas.
 - **Atualizador integrado:** verifica novas releases diretamente no GitHub (`luke16bits/spindeck-car`).
 
 ## Roadmap futuro
