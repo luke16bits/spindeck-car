@@ -151,20 +151,23 @@
 
             <div id="plinthCore" class="plinth-core">
               <!-- Live-Edge Timber Slab (Tora Natural) -->
-              <svg class="timber-slab-svg" viewBox="0 0 640 484" preserveAspectRatio="none">
+              <svg id="timberSlabSvg" class="timber-slab-svg" viewBox="0 0 640 484" preserveAspectRatio="none">
                 <defs>
-                  <radialGradient id="woodRingGrad" cx="46%" cy="50%" r="58%">
-                    <stop offset="0%" stop-color="#c98b5b"/>
-                    <stop offset="45%" stop-color="#9c5e36"/>
-                    <stop offset="82%" stop-color="#754122"/>
-                    <stop offset="100%" stop-color="#4d2814"/>
-                  </radialGradient>
+                  <pattern id="timberWoodTex" patternUnits="userSpaceOnUse" width="640" height="484">
+                    <image href="rooms/timber-wood.webp" x="0" y="0" width="640" height="484" preserveAspectRatio="xMidYMid slice"/>
+                  </pattern>
+                  <linearGradient id="timberSheen" x1="10%" y1="0%" x2="90%" y2="100%">
+                    <stop offset="0%" stop-color="rgba(255, 224, 185, 0.14)"/>
+                    <stop offset="45%" stop-color="rgba(255, 210, 160, 0.03)"/>
+                    <stop offset="100%" stop-color="rgba(20, 8, 2, 0.28)"/>
+                  </linearGradient>
                 </defs>
-                <path d="M 38 112 C 26 68, 68 34, 146 28 C 242 20, 392 16, 488 30 C 578 44, 620 96, 616 184 C 612 268, 626 352, 578 418 C 522 468, 378 464, 248 456 C 142 450, 48 432, 26 358 C 8 292, 52 172, 38 112 Z" fill="#29150b" stroke="#180b05" stroke-width="10" transform="translate(0, 10)"/>
-                <path d="M 38 112 C 26 68, 68 34, 146 28 C 242 20, 392 16, 488 30 C 578 44, 620 96, 616 184 C 612 268, 626 352, 578 418 C 522 468, 378 464, 248 456 C 142 450, 48 432, 26 358 C 8 292, 52 172, 38 112 Z" fill="url(#woodRingGrad)" stroke="#3d2010" stroke-width="9"/>
-                <ellipse cx="285" cy="242" rx="235" ry="178" fill="none" stroke="rgba(60,26,10,0.16)" stroke-width="2"/>
-                <ellipse cx="285" cy="242" rx="185" ry="136" fill="none" stroke="rgba(60,26,10,0.14)" stroke-width="1.6"/>
-                <ellipse cx="285" cy="242" rx="125" ry="92" fill="none" stroke="rgba(255,215,175,0.1)" stroke-width="1.4"/>
+                <!-- Deep bark underside 3D thickness -->
+                <path d="M 16 96 C 12 42, 44 12, 118 10 C 232 6, 408 6, 526 12 C 594 18, 630 56, 630 144 C 630 244, 634 352, 622 426 C 608 468, 524 474, 344 474 C 194 474, 48 474, 18 446 C 4 416, 10 302, 12 214 C 14 156, 18 124, 16 96 Z" fill="#1e0d05" stroke="#120702" stroke-width="10" transform="translate(0, 8)"/>
+                <!-- Bark edge & real natural wood grain surface -->
+                <path d="M 16 96 C 12 42, 44 12, 118 10 C 232 6, 408 6, 526 12 C 594 18, 630 56, 630 144 C 630 244, 634 352, 622 426 C 608 468, 524 474, 344 474 C 194 474, 48 474, 18 446 C 4 416, 10 302, 12 214 C 14 156, 18 124, 16 96 Z" fill="url(#timberWoodTex)" stroke="#3e200f" stroke-width="9"/>
+                <!-- Inner golden cambium ring & satin varnish depth -->
+                <path d="M 16 96 C 12 42, 44 12, 118 10 C 232 6, 408 6, 526 12 C 594 18, 630 56, 630 144 C 630 244, 634 352, 622 426 C 608 468, 524 474, 344 474 C 194 474, 48 474, 18 446 C 4 416, 10 302, 12 214 C 14 156, 18 124, 16 96 Z" fill="url(#timberSheen)" stroke="rgba(222, 174, 118, 0.28)" stroke-width="2"/>
               </svg>
 
               <!-- Reversed Triangle Prism Plinth (Prismática) -->
@@ -198,10 +201,33 @@
 
               <!-- Exposed Belt Drive Motor & Rubber Belt (Motor Belt) -->
               <svg class="belt-drive-svg" viewBox="0 0 640 484">
-                <path d="M 38 78 L 160 66 A 202 202 0 1 0 112 365 L 22 104 Z" fill="none" stroke="#111216" stroke-width="4.5" opacity="0.88"/>
-                <circle cx="38" cy="92" r="24" fill="#17191d" stroke="#3c4048" stroke-width="2"/>
-                <circle cx="38" cy="92" r="14" fill="#2c3038" stroke="#858c99" stroke-width="1.5" class="motor-pulley-head"/>
-                <circle cx="38" cy="92" r="4" fill="#d5dae3"/>
+                <defs>
+                  <radialGradient id="beltPulleyGrad" cx="40%" cy="35%">
+                    <stop offset="0%" stop-color="#c4cad4"/>
+                    <stop offset="55%" stop-color="#606773"/>
+                    <stop offset="100%" stop-color="#22252b"/>
+                  </radialGradient>
+                </defs>
+                <!-- Flat rubber drive belt wrapped tangentially around pulley (44,128 r=18) and platter rim (279,242 r=209) -->
+                <path d="M 203.7 47.0 L 37.5 111.2 A 18 18 0 0 0 26.8 133.3 L 79.3 303.6" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(2,3)"/>
+                <path d="M 203.7 47.0 L 37.5 111.2 A 18 18 0 0 0 26.8 133.3 L 79.3 303.6" fill="none" stroke="#14161a" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M 203.7 47.0 L 37.5 111.2 A 18 18 0 0 0 26.8 133.3 L 79.3 303.6" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" stroke-linecap="round"/>
+                <!-- Belt outer platter channel rim -->
+                <circle cx="279" cy="242" r="211.5" fill="none" stroke="#14161a" stroke-width="4.2"/>
+                <!-- Motor base collar -->
+                <circle cx="44" cy="128" r="25" fill="#141619" stroke="#3c4048" stroke-width="2"/>
+                <circle cx="44" cy="128" r="19" fill="#1e2127" stroke="#505662" stroke-width="1"/>
+                <!-- Rotating machined pulley cap (JS synced rotation around 44,128) -->
+                <g id="motorPulleyHead" class="motor-pulley-head">
+                  <circle cx="44" cy="128" r="14" fill="url(#beltPulleyGrad)" stroke="#9aa2b0" stroke-width="1.4"/>
+                  <line x1="44" y1="116" x2="44" y2="122" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="44" y1="134" x2="44" y2="140" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="32" y1="128" x2="38" y2="128" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="50" y1="128" x2="56" y2="128" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <circle cx="44" cy="119" r="1.4" fill="#d9e0ec"/>
+                  <circle cx="44" cy="137" r="1.4" fill="#525864"/>
+                </g>
+                <circle cx="44" cy="128" r="3.8" fill="#d9a45b" stroke="#22190c" stroke-width="1"/>
               </svg>
 
               <div class="platter-well">
@@ -258,19 +284,75 @@
                       <stop offset="70%" stop-color="#1b1d21"/>
                       <stop offset="100%" stop-color="#0d0e11"/>
                     </radialGradient>
+                    <linearGradient id="timberBrass" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#7c5429"/>
+                      <stop offset="45%" stop-color="#e4ba78"/>
+                      <stop offset="100%" stop-color="#5d3d1b"/>
+                    </linearGradient>
+                    <linearGradient id="beltArmGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#7a808b"/>
+                      <stop offset="42%" stop-color="#f2f5fa"/>
+                      <stop offset="75%" stop-color="#a5acb8"/>
+                      <stop offset="100%" stop-color="#5a606b"/>
+                    </linearGradient>
                   </defs>
-                  <rect x="64" y="8" width="24" height="26" rx="4" fill="#2c2f36" stroke="#5c626d" stroke-width="1.5"/>
-                  <circle cx="76" cy="54" r="30" fill="url(#gimbalBase)" stroke="#4c515b" stroke-width="1.5"/>
-                  <circle cx="76" cy="54" r="19" fill="#23262c" stroke="#6c7380" stroke-width="1.2"/>
-                  <circle cx="76" cy="54" r="8" fill="#131418"/>
+                  <g class="arm-base-default">
+                    <rect x="64" y="8" width="24" height="26" rx="4" fill="#2c2f36" stroke="#5c626d" stroke-width="1.5"/>
+                    <circle cx="76" cy="54" r="30" fill="url(#gimbalBase)" stroke="#4c515b" stroke-width="1.5"/>
+                    <circle cx="76" cy="54" r="19" fill="#23262c" stroke="#6c7380" stroke-width="1.2"/>
+                    <circle cx="76" cy="54" r="8" fill="#131418"/>
+                  </g>
                   <path class="arm-shadow-s" d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="9" stroke-linecap="round" transform="translate(4,6)"/>
                   <path class="arm-tube-s" d="M 76 72 C 74 140, 86 198, 52 252" fill="none" stroke="url(#armMetal)" stroke-width="6.5" stroke-linecap="round"/>
                   <path class="arm-shadow-straight" d="M 76 72 L 52 252" fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="8.5" stroke-linecap="round" transform="translate(4,6)"/>
                   <path class="arm-tube-straight" d="M 76 72 L 52 252" fill="none" stroke="#181a1f" stroke-width="6.2" stroke-linecap="round"/>
-                  <g transform="translate(51, 250) rotate(26)">
+                  <g class="arm-headshell-default" transform="translate(51, 250) rotate(26)">
                     <rect x="-8" y="0" width="16" height="36" rx="3" fill="#1b1d22" stroke="#6d737f" stroke-width="1.3"/>
                     <path d="M 8 10 L 17 13" stroke="#cfd4dc" stroke-width="2.2" stroke-linecap="round"/>
                     <rect x="-5" y="28" width="10" height="8" rx="1.5" fill="#e08335"/>
+                  </g>
+
+                  <!-- Tora Natural exclusive audiophile walnut/brass tonearm -->
+                  <g class="arm-timber-group">
+                    <circle cx="76" cy="54" r="33" fill="rgba(0,0,0,0.45)" transform="translate(3,5)"/>
+                    <rect x="61" y="5" width="30" height="28" rx="5" fill="url(#timberBrass)" stroke="#3e2611" stroke-width="1.5"/>
+                    <line x1="62" y1="14" x2="90" y2="14" stroke="#472b12" stroke-width="1.4"/>
+                    <line x1="62" y1="22" x2="90" y2="22" stroke="#472b12" stroke-width="1.4"/>
+                    <circle cx="109" cy="48" r="8" fill="#23140b" stroke="#c89a5a" stroke-width="1.4"/>
+                    <circle cx="109" cy="48" r="2.5" fill="#e6be7d"/>
+                    <circle cx="76" cy="54" r="31" fill="#23160d" stroke="url(#timberBrass)" stroke-width="2"/>
+                    <circle cx="76" cy="54" r="22" fill="#322014" stroke="#9d7340" stroke-width="1.2"/>
+                    <rect x="67" y="42" width="18" height="24" rx="4" fill="#180e07" stroke="#c89a5a" stroke-width="1.2"/>
+                    <circle cx="76" cy="54" r="6" fill="url(#timberBrass)"/>
+                    <path d="M 76 74 C 74 128, 66 192, 51 250" fill="none" stroke="rgba(0,0,0,0.58)" stroke-width="9.5" stroke-linecap="round" transform="translate(4,6)"/>
+                    <path d="M 76 74 C 74 128, 66 192, 51 250" fill="none" stroke="#221d1a" stroke-width="6.5" stroke-linecap="round"/>
+                    <path d="M 76 74 C 74 128, 66 192, 51 250" fill="none" stroke="rgba(228,186,120,0.28)" stroke-width="1.6" stroke-linecap="round"/>
+                    <circle cx="71" cy="110" r="4.5" fill="url(#timberBrass)"/>
+                    <g transform="translate(51, 250) rotate(26)">
+                      <rect x="-7" y="-6" width="14" height="7" rx="2" fill="url(#timberBrass)"/>
+                      <polygon points="-8,1 8,1 10,32 -10,32" fill="#181615" stroke="#c89a5a" stroke-width="1.2"/>
+                      <path d="M 9 11 L 20 14 C 22 15, 22 18, 19 19" fill="none" stroke="#e4ba78" stroke-width="2.2" stroke-linecap="round"/>
+                      <rect x="-6" y="26" width="12" height="12" rx="2" fill="#2779db" stroke="#7dc0ff" stroke-width="1"/>
+                      <polygon points="-2,38 2,38 0,43" fill="#e4ba78"/>
+                    </g>
+                  </g>
+
+                  <!-- Motor Belt exclusive brushed-titanium & crimson sports tonearm -->
+                  <g class="arm-belt-group">
+                    <rect x="65" y="7" width="22" height="25" rx="3" fill="#262a31" stroke="#c8d0dc" stroke-width="1.2"/>
+                    <rect x="65" y="21" width="22" height="4" fill="#c92424"/>
+                    <circle cx="76" cy="54" r="28" fill="#15171c" stroke="#7d8492" stroke-width="1.6"/>
+                    <circle cx="76" cy="54" r="18" fill="#2c313a" stroke="#d9dfe8" stroke-width="1.3"/>
+                    <circle cx="76" cy="54" r="7" fill="#c92424" stroke="#f5d2d2" stroke-width="1"/>
+                    <path d="M 76 72 L 52 252" fill="none" stroke="rgba(0,0,0,0.52)" stroke-width="8.5" stroke-linecap="round" transform="translate(4,6)"/>
+                    <path d="M 76 72 L 52 252" fill="none" stroke="url(#beltArmGrad)" stroke-width="5.8" stroke-linecap="round"/>
+                    <rect x="66" y="88" width="15" height="6" rx="2" transform="rotate(7.5 73 91)" fill="#c92424"/>
+                    <g transform="translate(51, 250) rotate(26)">
+                      <rect x="-8" y="-2" width="16" height="36" rx="3" fill="#1c1f25" stroke="#c92424" stroke-width="1.4"/>
+                      <rect x="-5" y="4" width="10" height="18" rx="1.5" fill="#9c1919"/>
+                      <path d="M 8 10 L 18 14" stroke="#e8edf5" stroke-width="2.2" stroke-linecap="round"/>
+                      <rect x="-5" y="29" width="10" height="8" rx="1.5" fill="#d93838"/>
+                    </g>
                   </g>
                 </svg>
               </div>

@@ -33,6 +33,7 @@
     tonearm: document.getElementById("tonearm"),
     tonearmGrab: document.getElementById("tonearmGrab"),
     needleHud: document.getElementById("needleHud"),
+    motorPulleyHead: document.getElementById("motorPulleyHead"),
     deckToast: document.getElementById("deckToast"),
     strobeDot: document.getElementById("strobeDot"),
     powerLed: document.getElementById("powerLed"),
@@ -134,6 +135,7 @@
   let slipmatCurved = localStorage.getItem("spindeck_slipmat_curve") !== "flat";
   let slipmatSpin = localStorage.getItem("spindeck_slipmat_spin") !== "static";
   let discAngle = 0;
+  let pulleyAngle = 0;
   let spinVelocity = 0;
   let lastSpinTick = performance.now();
   let lastQueueSig = "";
@@ -779,6 +781,10 @@
           els.vinylDisc.style.transform = t;
           if (slipmatSpin && els.slipmatLayer) {
             els.slipmatLayer.style.transform = t;
+          }
+          if (els.motorPulleyHead && document.body.getAttribute("data-chassis") === "belt") {
+            pulleyAngle = (pulleyAngle + spinVelocity * dt * 3.8) % 360;
+            els.motorPulleyHead.setAttribute("transform", "rotate(" + pulleyAngle.toFixed(2) + " 44 128)");
           }
         }
         if (els.lyricsFloatingDisc && els.lyricsFloatingDisc.offsetParent !== null) {

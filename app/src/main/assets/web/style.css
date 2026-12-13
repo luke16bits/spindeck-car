@@ -605,41 +605,112 @@ body[data-chassis="prism"] .prism-plinth-svg,
 body[data-chassis="belt"] .belt-drive-svg {
   display: block;
 }
-body[data-chassis="timber"] .chassis-bl {
-  left: auto;
-  right: 28px;
-  bottom: 42px;
-  flex-direction: column;
-  align-items: center;
+body[data-chassis="timber"] .timber-slab-svg {
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.7));
+}
+body[data-chassis="timber"] .chassis-tl {
+  top: 26px;
+  left: 34px;
   gap: 7px;
+}
+body[data-chassis="timber"] .chassis-tl .chassis-chip {
+  background: linear-gradient(180deg, #4b2d1b, #28160b);
+  border-color: rgba(218, 168, 108, 0.45);
+  color: #f6dec0;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
 }
 body[data-chassis="timber"] .pitch-fader {
   right: auto;
-  left: 28px;
-  bottom: 46px;
+  left: 20px;
+  bottom: 24px;
+  transform: scale(0.75);
+  transform-origin: bottom left;
+  background: linear-gradient(180deg, rgba(44, 24, 12, 0.92), rgba(24, 13, 6, 0.95));
+  padding: 6px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(218, 168, 108, 0.36);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
 }
-body[data-chassis="timber"] .chassis-tl {
-  top: 44px;
-  left: 52px;
+body[data-chassis="timber"] .pitch-track {
+  background: #1a0f08;
+  border-color: rgba(218, 168, 108, 0.3);
+}
+body[data-chassis="timber"] .pitch-label {
+  color: rgba(245, 214, 174, 0.85);
+}
+body[data-chassis="timber"] .chassis-bl {
+  left: auto;
+  right: 24px;
+  bottom: 26px;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px;
+  width: max-content;
+}
+body[data-chassis="timber"] .chassis-bl #btnPlinthPower {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 6px 12px;
+}
+body[data-chassis="timber"] .chassis-bl .hw-btn {
+  background: linear-gradient(180deg, #52321e, #2b180c);
+  border-color: rgba(218, 168, 108, 0.42);
+  color: #f7dfc0;
+}
+body[data-chassis="timber"] .chassis-bl .hw-btn.speed.active {
+  border-color: #f0b164;
+  color: #ffcf8c;
+  box-shadow: 0 0 8px rgba(240, 177, 100, 0.32), 0 3px 6px rgba(0, 0, 0, 0.6);
+}
+body[data-chassis="timber"] .chassis-brand-l {
+  left: 74px;
+  bottom: 10px;
+  color: rgba(245, 214, 174, 0.5);
+}
+body[data-chassis="timber"] .chassis-brand-r {
+  right: 26px;
+  bottom: 10px;
+  color: rgba(245, 214, 174, 0.5);
 }
 
-/* 3. MOTOR BELT (Vermelho hi-fi + polia e correia expostas + barra branca frontal) */
+/* 3. MOTOR BELT (Vermelho hi-fi + polia e correia expostas + plaquinha branca 100% à esquerda) */
 body[data-chassis="belt"] .plinth {
   background:
     radial-gradient(ellipse 65% 55% at 30% 22%, rgba(255, 110, 110, 0.25), transparent 58%),
     linear-gradient(158deg, #dc2b2b 0%, #b51818 55%, #820c0c 100%);
   border-color: rgba(255, 160, 160, 0.35);
 }
-body[data-chassis="belt"] .chassis-bl {
-  background: linear-gradient(180deg, #f3f0ea, #d8d3c9);
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.28);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-}
 body[data-chassis="belt"] .chassis-tl {
-  left: 84px;
-  top: 18px;
+  left: 16px;
+  top: 14px;
+  gap: 7px;
+}
+body[data-chassis="belt"] .chassis-bl {
+  left: 12px;
+  bottom: 14px;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 5px;
+  width: max-content;
+  background: linear-gradient(180deg, #f3f0ea, #d8d3c9);
+  padding: 6px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 0, 0, 0.32);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
+}
+body[data-chassis="belt"] .chassis-bl #btnPlinthPower {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 5px 10px;
+  font-size: 8.5px;
+}
+body[data-chassis="belt"] .chassis-bl .hw-btn.speed {
+  padding: 5px 9px;
+  font-size: 9.5px;
+}
+body[data-chassis="belt"] .chassis-brand-l {
+  left: 108px;
+  bottom: 8px;
 }
 
 /* Hide strobe LED tower on clean analog/belt decks where left pitch/slab sits cleanly */
@@ -669,12 +740,18 @@ body[data-chassis="nakay"] .plinth {
 }
 body[data-chassis="nakay"] .pitch-fader {
   right: auto;
-  left: 22px;
-  bottom: 24px;
-  background: rgba(235, 232, 222, 0.38);
-  padding: 6px 8px;
+  left: 14px;
+  bottom: 18px;
+  transform: scale(0.76);
+  transform-origin: bottom left;
+  background: rgba(235, 232, 222, 0.44);
+  padding: 6px 7px;
   border-radius: 8px;
-  border: 1px solid rgba(40, 38, 32, 0.24);
+  border: 1px solid rgba(40, 38, 32, 0.28);
+}
+body[data-chassis="nakay"] .strobe-emitter {
+  left: 84px;
+  bottom: 68px;
 }
 body[data-chassis="nakay"] .chassis-bl {
   left: auto;
@@ -691,14 +768,41 @@ body[data-chassis="nakay"] .chassis-bl .hw-btn.speed.active {
   border-color: #c96214;
 }
 
-/* 5. PRISMÁTICA (Triângulo acrílico preto + arco-íris esq->dir clicável LED + fundo visível) */
+/* 5. PRISMÁTICA (Triângulo acrílico preto + botões à esquerda fora do prato + arco-íris LED clicável) */
 body[data-chassis="prism"] .chassis-tl {
-  top: 44px;
-  left: 96px;
+  top: 14px;
+  left: 14px;
+  gap: 7px;
+  background: rgba(10, 12, 16, 0.84);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: 9px;
+  padding: 6px 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
 }
 body[data-chassis="prism"] .chassis-bl {
-  left: 96px;
-  bottom: 38px;
+  left: 14px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 5px;
+  width: max-content;
+  background: rgba(10, 12, 16, 0.84);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: 9px;
+  padding: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+}
+body[data-chassis="prism"] .chassis-bl #btnPlinthPower {
+  grid-column: 1 / -1;
+  width: 100%;
+  padding: 6px 10px;
+}
+body[data-chassis="prism"] .chassis-bl .hw-btn.speed {
+  padding: 5px 9px;
+}
+body[data-chassis="prism"] .chassis-brand-l {
+  left: 104px;
+  bottom: 8px;
 }
 body[data-chassis="prism"] .pitch-fader {
   right: 28px;
@@ -730,34 +834,36 @@ body[data-chassis="prism"] .pitch-fader {
 .plinth-core > *:not(.timber-slab-svg):not(.prism-plinth-svg):not(.belt-drive-svg) {
   z-index: 2;
 }
-.arm-shadow-straight, .arm-tube-straight { display: none; }
+.arm-shadow-straight, .arm-tube-straight,
+.arm-timber-group, .arm-belt-group { display: none; }
 body[data-chassis="crowley"] .arm-shadow-s,
 body[data-chassis="crowley"] .arm-tube-s,
-body[data-chassis="timber"] .arm-shadow-s,
-body[data-chassis="timber"] .arm-tube-s,
-body[data-chassis="belt"] .arm-shadow-s,
-body[data-chassis="belt"] .arm-tube-s,
 body[data-chassis="prism"] .arm-shadow-s,
 body[data-chassis="prism"] .arm-tube-s { display: none; }
 body[data-chassis="crowley"] .arm-shadow-straight,
 body[data-chassis="crowley"] .arm-tube-straight,
-body[data-chassis="timber"] .arm-shadow-straight,
-body[data-chassis="timber"] .arm-tube-straight,
-body[data-chassis="belt"] .arm-shadow-straight,
-body[data-chassis="belt"] .arm-tube-straight,
 body[data-chassis="prism"] .arm-shadow-straight,
 body[data-chassis="prism"] .arm-tube-straight { display: block; }
+body[data-chassis="timber"] .arm-base-default,
+body[data-chassis="timber"] .arm-shadow-s,
+body[data-chassis="timber"] .arm-tube-s,
+body[data-chassis="timber"] .arm-shadow-straight,
+body[data-chassis="timber"] .arm-tube-straight,
+body[data-chassis="timber"] .arm-headshell-default,
+body[data-chassis="belt"] .arm-base-default,
+body[data-chassis="belt"] .arm-shadow-s,
+body[data-chassis="belt"] .arm-tube-s,
+body[data-chassis="belt"] .arm-shadow-straight,
+body[data-chassis="belt"] .arm-tube-straight,
+body[data-chassis="belt"] .arm-headshell-default { display: none; }
+body[data-chassis="timber"] .arm-timber-group,
+body[data-chassis="belt"] .arm-belt-group { display: block; }
 body[data-chassis="prism"] .arm-tube-straight {
   stroke: rgba(215, 232, 250, 0.78);
 }
 
-.plinth.playing-spin .motor-pulley-head {
-  transform-origin: 38px 92px;
-  animation: pulleySpin 0.9s linear infinite;
-}
-@keyframes pulleySpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.motor-pulley-head {
+  will-change: transform;
 }
 
 body[data-chassis="silver"] .chassis-brand-l,
