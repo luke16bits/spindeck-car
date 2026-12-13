@@ -96,7 +96,15 @@
     tidalAuthMsg: document.getElementById("tidalAuthMsg"),
     tidalStatus: document.getElementById("tidalStatus"),
     tidalContentGrid: document.getElementById("tidalContentGrid"),
-    tidalSearchInput: document.getElementById("tidalSearchInput")
+    tidalSearchInput: document.getElementById("tidalSearchInput"),
+    appVersionLabel: document.getElementById("appVersionLabel"),
+    btnCheckUpdate: document.getElementById("btnCheckUpdate"),
+    btnInstallUpdate: document.getElementById("btnInstallUpdate"),
+    updateStatusText: document.getElementById("updateStatusText"),
+    updateToastBanner: document.getElementById("updateToastBanner"),
+    updateToastText: document.getElementById("updateToastText"),
+    btnBannerInstallUpdate: document.getElementById("btnBannerInstallUpdate"),
+    btnDismissUpdate: document.getElementById("btnDismissUpdate")
   };
 
   let currentState = null;
@@ -1989,12 +1997,87 @@
     renderLibrary();
   };
 
+  let pendingUpdateUrl = "";
+  let manualUpdateCheck = false;
+
+  window.__onSpinDeckUpdateStatus = function (res) {
+    if (!res) return;
+    if (res.currentVersion && els.appVersionLabel) {
+      els.appVersionLabel.textContent = "v" + res.currentVersion;
+    }
+    if (res.hasUpdate && res.downloadUrl) {
+      pendingUpdateUrl = res.downloadUrl;
+      const mb = res.sizeBytes ? ` (${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : "";
+      if (els.updateStatusText) {
+        els.updateStatusText.textContent = `Nova versão v${res.latestVersion} disponível${mb}!`;
+      }
+      if (els.btnInstallUpdate) {
+        els.btnInstallUpdate.classList.remove("hidden");
+        els.btnInstallUpdate.textContent = `Baixar e Instalar v${res.latestVersion}`;
+      }
+      if (els.updateToastText && els.updateToastBanner) {
+        els.updateToastText.textContent = `SpinDeck v${res.latestVersion} disponível`;
+        els.updateToastBanner.classList.remove("hidden");
+      }
+    } else if (res.ok) {
+      pendingUpdateUrl = "";
+      if (els.btnInstallUpdate) els.btnInstallUpdate.classList.add("hidden");
+      if (els.updateStatusText && manualUpdateCheck) {
+        els.updateStatusText.textContent = `Você já está na última versão (v${res.currentVersion}).`;
+      }
+    } else if (manualUpdateCheck && els.updateStatusText) {
+      els.updateStatusText.textContent = res.error || "Não foi possível verificar atualizações.";
+    }
+    manualUpdateCheck = false;
+  };
+
+  window.__onSpinDeckUpdateProgress = function (pct) {
+    if (els.updateStatusText) els.updateStatusText.textContent = `Baixando atualização... ${pct}%`;
+    if (els.updateToastText) els.updateToastText.textContent = `Baixando atualização... ${pct}%`;
+  };
+
+  window.__onSpinDeckUpdateInstall = function (res) {
+    if (res && res.ok) {
+      if (res.needsPermission) {
+        if (els.updateStatusText) els.updateStatusText.textContent = "Permita instalar apps desta fonte e toque em Baixar novamente.";
+      } else {
+        if (els.updateStatusText) els.updateStatusText.textContent = "Instalador aberto!";
+      }
+    } else if (res && res.error) {
+      if (els.updateStatusText) els.updateStatusText.textContent = "Erro: " + res.error;
+    }
+  };
+
+  function startUpdateDownload() {
+    if (!pendingUpdateUrl || !bridge || !bridge.downloadAndInstallUpdate) return;
+    if (els.updateStatusText) els.updateStatusText.textContent = "Iniciando download...";
+    bridge.downloadAndInstallUpdate(pendingUpdateUrl);
+  }
+  if (els.btnCheckUpdate) {
+    els.btnCheckUpdate.addEventListener("click", () => {
+      manualUpdateCheck = true;
+      if (els.updateStatusText) els.updateStatusText.textContent = "Consultando GitHub...";
+      if (bridge && bridge.checkForUpdates) bridge.checkForUpdates();
+    });
+  }
+  if (els.btnInstallUpdate) els.btnInstallUpdate.addEventListener("click", startUpdateDownload);
+  if (els.btnBannerInstallUpdate) els.btnBannerInstallUpdate.addEventListener("click", startUpdateDownload);
+  if (els.btnDismissUpdate && els.updateToastBanner) {
+    els.btnDismissUpdate.addEventListener("click", () => els.updateToastBanner.classList.add("hidden"));
+  }
+
   if (bridge) {
     try {
+      if (bridge.getAppVersion && els.appVersionLabel) {
+        els.appVersionLabel.textContent = "v" + bridge.getAppVersion();
+      }
       window.__onSpinDeckTidalStatus(JSON.parse(bridge.getTidalStatus()));
       applyState(JSON.parse(bridge.getState()));
       currentLibrary = JSON.parse(bridge.getLibrary());
       renderLibrary();
+      setTimeout(() => {
+        if (bridge.checkForUpdates) bridge.checkForUpdates();
+      }, 3000);
     } catch (e) {
     }
   }

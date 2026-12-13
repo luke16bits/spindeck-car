@@ -74,6 +74,12 @@
     <div class="stage-column">
       <!-- TAB: DECK (Player) -->
       <main id="tab-player" class="tab-view active deck-stage">
+        <div class="pure-chassis-bg"></div>
+        <div id="updateToastBanner" class="update-toast hidden">
+          <span id="updateToastText">Nova versão disponível</span>
+          <button id="btnBannerInstallUpdate" class="mini-action">Atualizar</button>
+          <button id="btnDismissUpdate" class="mini-close">✕</button>
+        </div>
         <!-- Left Sleeve + Metadata OR Live Inline Lyrics -->
         <section class="sleeve-panel">
           <div id="sleeveTopBlock" class="sleeve-top-block">
@@ -161,7 +167,7 @@
                     <span id="slipmatTextView" class="slipmat-text hidden">SPINDECK HI-FI</span>
                   </div>
                   <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
-                    <canvas id="vinylCanvas" class="vinyl-canvas" width="640" height="640"></canvas>
+                    <canvas id="vinylCanvas" class="vinyl-canvas" width="760" height="760"></canvas>
                     <div class="vinyl-label">
                       <img id="labelArt" src="" alt="" />
                       <div id="labelFallback" class="label-fallback">
@@ -230,13 +236,12 @@
               <button id="btnSpeed45" class="hw-btn speed">45</button>
             </div>
 
-            <button id="btnPureToStudio" class="pure-exit-chip" title="Voltar ao Estúdio HD">Estúdio</button>
-
             <div class="chassis-brand-l">SPINDECK STUDIO</div>
             <div class="chassis-brand-r" id="chassisLabel">GRAPHITE</div>
           </div>
         </section>
 
+        <button id="btnPureToStudio" class="dock-pill pure-exit-dock" title="Voltar ao Estúdio HD">Estúdio</button>
         <button id="btnExitFocus" class="exit-focus-btn hidden">Sair do Foco</button>
       </main>
 
@@ -461,8 +466,18 @@
           </div>
 
           <div class="setting-card">
+            <h3>Atualizações (GitHub)</h3>
+            <p>Versão instalada: <strong id="appVersionLabel">v1.0.0</strong>. Verifica novas releases do SpinDeck direto no GitHub.</p>
+            <div class="setting-actions">
+              <button id="btnCheckUpdate" class="action-btn primary">Verificar Atualizações</button>
+              <button id="btnInstallUpdate" class="action-btn hidden">Baixar e Instalar APK</button>
+            </div>
+            <div id="updateStatusText" class="status-note"></div>
+          </div>
+
+          <div class="setting-card">
             <h3>Dicas da Vitrola</h3>
-            <p><strong>Agulha:</strong> arraste o braço/agulha sobre o disco para trocar de faixa ou avançar na música.<br/><strong>Lado A / B:</strong> dê dois toques no vinil ou clique em <em>SIDE A/B</em> para virar o disco.<br/><strong>Pitch:</strong> arraste o fader à direita (duplo toque zera).</p>
+            <p><strong>Agulha:</strong> arraste o braço sobre o disco (ou puxe até o pivô para cancelar).<br/><strong>Lado A / B:</strong> duplo toque no disco ou botão <em>SIDE A/B</em>.<br/><strong>Pitch:</strong> arraste o fader (duplo toque zera).</p>
           </div>
         </div>
       </section>

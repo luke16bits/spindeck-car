@@ -560,6 +560,54 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getAppVersion() {
+            return UpdateChecker.getAppVersion(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void checkForUpdates() {
+            bgExecutor.execute(() -> {
+                JSONObject res = UpdateChecker.checkLatest(MainActivity.this);
+                runOnUiThread(() -> {
+                    if (pageLoaded && webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onSpinDeckUpdateStatus && window.__onSpinDeckUpdateStatus(" + res.toString() + ");",
+                                null
+                        );
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(String downloadUrl) {
+            bgExecutor.execute(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    java.io.File apk = UpdateChecker.downloadApk(MainActivity.this, downloadUrl, pct -> runOnUiThread(() -> {
+                        if (pageLoaded && webView != null) {
+                            webView.evaluateJavascript("window.__onSpinDeckUpdateProgress && window.__onSpinDeckUpdateProgress(" + pct + ");", null);
+                        }
+                    }));
+                    boolean launched = UpdateChecker.launchInstaller(MainActivity.this, apk);
+                    out.put("ok", true);
+                    out.put("needsPermission", !launched);
+                } catch (Exception e) {
+                    try {
+                        out.put("ok", false);
+                        out.put("error", e.getMessage() != null ? e.getMessage() : "Falha ao baixar APK");
+                    } catch (Exception ignored) {
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (pageLoaded && webView != null) {
+                        webView.evaluateJavascript("window.__onSpinDeckUpdateInstall && window.__onSpinDeckUpdateInstall(" + out.toString() + ");", null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
         public void switchToExternal() {
             sourceMode = "external";
             LocalPlaybackService.control("stop", 0);
