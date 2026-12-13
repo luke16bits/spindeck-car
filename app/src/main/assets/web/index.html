@@ -23,38 +23,38 @@
     <!-- Left Vertical Glass Rail -->
     <aside class="left-rail">
       <button class="rail-btn active" data-tab="player">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>
         </svg>
         <span>Deck</span>
       </button>
       <button class="rail-btn" data-tab="tidal">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
           <path d="M12 4.5L8.2 8.3 12 12.1 15.8 8.3 12 4.5zM4.4 8.3L8.2 12.1 12 8.3 8.2 4.5 4.4 8.3zm15.2 0L15.8 4.5 12 8.3 15.8 12.1 19.6 8.3zM12 12.1L8.2 15.9 12 19.7 15.8 15.9 12 12.1z"/>
         </svg>
         <span>TIDAL</span>
       </button>
       <button class="rail-btn" data-tab="library">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>
           <rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>
         </svg>
         <span>Estante</span>
       </button>
       <button class="rail-btn" data-tab="lyrics">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <path d="M5 7h14M5 12h10M5 17h12"/>
         </svg>
         <span>Letras</span>
       </button>
       <button class="rail-btn" data-tab="style">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1L7 17m10-10l2.1-2.1"/>
         </svg>
         <span>Vitrola</span>
       </button>
       <button class="rail-btn" data-tab="settings">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
         </svg>
         <span>Ajustes</span>
@@ -63,7 +63,7 @@
       <div class="rail-spacer"></div>
 
       <button id="btnToggleFocus" class="rail-btn" title="Tela Cheia / Descanso">
-        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.1">
           <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
         </svg>
         <span>Foco</span>
@@ -213,18 +213,27 @@
                 <!-- Motor base collar -->
                 <circle cx="44" cy="128" r="25" fill="#141619" stroke="#3c4048" stroke-width="2"/>
                 <circle cx="44" cy="128" r="19" fill="#1e2127" stroke="#505662" stroke-width="1"/>
-                <!-- Rotating machined pulley cap (JS synced rotation around 44,128) -->
-                <g id="motorPulleyHead" class="motor-pulley-head">
-                  <circle cx="44" cy="128" r="14" fill="url(#beltPulleyGrad)" stroke="#9aa2b0" stroke-width="1.4"/>
-                  <line x1="44" y1="116" x2="44" y2="122" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="44" y1="134" x2="44" y2="140" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="32" y1="128" x2="38" y2="128" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="50" y1="128" x2="56" y2="128" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
-                  <circle cx="44" cy="119" r="1.4" fill="#d9e0ec"/>
-                  <circle cx="44" cy="137" r="1.4" fill="#525864"/>
-                </g>
-                <circle cx="44" cy="128" r="3.8" fill="#d9a45b" stroke="#22190c" stroke-width="1"/>
               </svg>
+              <!-- GPU-composited rotating pulley cap for Motor Belt (centered at 44,128 inside plinth-core) -->
+              <div id="motorPulleyHead" class="motor-pulley-cap">
+                <svg viewBox="0 0 32 32" width="32" height="32">
+                  <defs>
+                    <radialGradient id="beltPulleyGrad2" cx="40%" cy="35%">
+                      <stop offset="0%" stop-color="#f2f5fa"/>
+                      <stop offset="60%" stop-color="#8b929e"/>
+                      <stop offset="100%" stop-color="#2c3037"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="16" cy="16" r="14" fill="url(#beltPulleyGrad2)" stroke="#9aa2b0" stroke-width="1.4"/>
+                  <line x1="16" y1="4" x2="16" y2="10" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="16" y1="22" x2="16" y2="28" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="4" y1="16" x2="10" y2="16" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="22" y1="16" x2="28" y2="16" stroke="#181a1f" stroke-width="2" stroke-linecap="round"/>
+                  <circle cx="16" cy="7" r="1.4" fill="#d9e0ec"/>
+                  <circle cx="16" cy="25" r="1.4" fill="#525864"/>
+                  <circle cx="16" cy="16" r="3.8" fill="#d9a45b" stroke="#22190c" stroke-width="1"/>
+                </svg>
+              </div>
 
               <div class="platter-well">
                 <div class="strobe-dots-ring"></div>
@@ -243,7 +252,7 @@
                   </div>
                   <div id="platterFlipWrap" class="platter-flip-wrap">
                     <div id="vinylDisc" class="vinyl-disc" title="Duplo toque para virar Lado A / B">
-                      <canvas id="vinylCanvas" class="vinyl-canvas" width="760" height="760"></canvas>
+                      <canvas id="vinylCanvas" class="vinyl-canvas" width="520" height="520"></canvas>
                       <div class="vinyl-label">
                         <img id="labelArt" src="" alt="" />
                         <div id="labelFallback" class="label-fallback">
@@ -615,12 +624,12 @@
           </div>
 
           <div class="setting-card">
-            <h3>Desempenho & FPS (Multimídia)</h3>
-            <p>Em aparelhos com pouca RAM, o modo <strong>Automático</strong> detecta queda de quadros e reduz o giro do disco/motor para <strong>30 FPS</strong> com efeitos leves na GPU.</p>
+            <h3>Desempenho & GPU (Multimídia)</h3>
+            <p>O giro usa aceleração direta da GPU. Em centrais de 2 GB de RAM, o modo <strong>Automático</strong> desativa o blur pesado para rodar liso.</p>
             <div class="perf-btn-row">
               <button class="chip-btn active" data-set-perf="auto">Automático</button>
-              <button class="chip-btn" data-set-perf="60">60 FPS</button>
-              <button class="chip-btn" data-set-perf="30">30 FPS (Leve)</button>
+              <button class="chip-btn" data-set-perf="60">Vidro + 60</button>
+              <button class="chip-btn" data-set-perf="30">Turbo Eco</button>
             </div>
             <div id="perfStatusText" class="status-note">Modo atual: Automático</div>
           </div>
@@ -640,16 +649,16 @@
         </div>
 
         <button id="btnPrev" class="dock-icon-btn" aria-label="Anterior">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
         </button>
 
         <button id="btnPlayPause" class="dock-play-btn" aria-label="Play / Pause">
-          <svg id="iconPlay" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          <svg id="iconPause" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          <svg id="iconPlay" viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="iconPause" class="hidden" viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
         </button>
 
         <button id="btnNext" class="dock-icon-btn" aria-label="Próxima">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
         </button>
 
         <div class="dock-progress">

@@ -135,14 +135,12 @@
   let slipmatSpin = localStorage.getItem("spindeck_slipmat_spin") !== "static";
   let perfMode = localStorage.getItem("spindeck_perf_mode") || "auto";
   if (perfMode !== "auto" && perfMode !== "60" && perfMode !== "30") perfMode = "auto";
-  let autoEcoTriggered = typeof navigator !== "undefined" && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 2;
-  let emaFrameMs = 16.6;
-  let perfWarmFrames = 0;
-  let discAngle = 0;
-  let pulleyAngle = 0;
-  let spinVelocity = 0;
-  let lastRawTick = performance.now();
-  let lastRenderTick = performance.now();
+  const spinAnims = { disc: null, slipmat: null, lyrics: null, pulley: null };
+  let lyricsCanvasDirty = true;
+  let libraryDirty = true;
+  let lastTrackSig = "";
+  let lastAppliedArtUrl = undefined;
+  let lastVolumeShown = -1;
   let lastQueueSig = "";
   let cracklePreviewUntil = 0;
   let cracklePreviewTimer = null;
@@ -177,10 +175,16 @@
     if (tabName === "tidal" && tidalAccount.signedIn && els.tidalContentGrid.children.length === 0) {
       loadTidalTab(tidalTab);
     } else if (tabName === "library") {
-      renderLibrary();
+      if (libraryDirty) renderLibrary();
+    } else if (tabName === "lyrics") {
+      if (lyricsCanvasDirty) {
+        drawVinylToCanvas(els.lyricsVinylCanvas, document.body.getAttribute("data-vinyl") || "emerald", currentSideBounds);
+        lyricsCanvasDirty = false;
+      }
     } else if (tabName === "player") {
       requestAnimationFrame(fitStageLayout);
     }
+    syncSpinPlayback();
   }
   document.querySelectorAll(".rail-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => openTab(btn.dataset.tab));
@@ -310,6 +314,7 @@
     document.querySelectorAll("[data-set-chassis]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setChassis === chassis);
     });
+    syncSpinPlayback();
   }
 
   const prismRainbowHit = document.getElementById("prismRainbowHit");
@@ -338,12 +343,12 @@
 
     let scale = 1.0;
     if (els.turntableStage && els.turntableStage.clientWidth > 100 && els.turntableStage.clientHeight > 100) {
-      const maxCap = layout === "center" ? 1.12 : 0.96;
+      const maxCap = layout === "center" ? 1.10 : 0.94;
       scale = Math.min(maxCap, (els.turntableStage.clientWidth - 10) / 640, (els.turntableStage.clientHeight - 10) / 484);
     } else {
-      scale = Math.min(0.96, (vw - 320) / 640, (vh - 108) / 484);
+      scale = Math.min(0.94, (vw - 320) / 640, (vh - 116) / 484);
     }
-    scale = Math.max(0.42, scale);
+    scale = Math.max(0.40, scale);
     document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
     document.documentElement.style.setProperty("--core-scale", "1");
   }
@@ -677,7 +682,13 @@
 
   function renderVinylTexture(vinyl) {
     drawVinylToCanvas(els.vinylCanvas, vinyl, currentSideBounds);
-    drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideBounds);
+    const lyricsTab = document.getElementById("tab-lyrics");
+    if (lyricsTab && lyricsTab.classList.contains("active")) {
+      drawVinylToCanvas(els.lyricsVinylCanvas, vinyl, currentSideBounds);
+      lyricsCanvasDirty = false;
+    } else {
+      lyricsCanvasDirty = true;
+    }
   }
 
   function setVinylCategory(cat) {
@@ -700,6 +711,7 @@
     });
     setVinylCategory(activeCat);
     renderVinylTexture(vinyl);
+    syncSpinPlayback();
   }
 
   function setSlipmat(mat) {
@@ -734,6 +746,7 @@
     if (!slipmatSpin && els.slipmatLayer) {
       els.slipmatLayer.style.transform = "";
     }
+    syncSpinPlayback();
   }
 
   setRoom(localStorage.getItem("spindeck_room") || "warm-studio");
@@ -769,101 +782,91 @@
   document.querySelectorAll("[data-set-vinyl]").forEach((b) => b.addEventListener("click", () => setVinyl(b.dataset.setVinyl)));
   document.querySelectorAll("[data-set-slipmat]").forEach((b) => b.addEventListener("click", () => setSlipmat(b.dataset.setSlipmat)));
 
-  function getEffectiveFps() {
-    if (perfMode === "30") return 30;
-    if (perfMode === "60") return 60;
-    return autoEcoTriggered ? 30 : 60;
+  function isTransparentVinyl() {
+    const v = document.body.getAttribute("data-vinyl") || "";
+    return v === "coke-clear" || v.indexOf("clear") === 0;
+  }
+
+  function isLowEndDevice() {
+    if (typeof navigator === "undefined") return false;
+    const dm = Number(navigator.deviceMemory);
+    const hc = Number(navigator.hardwareConcurrency);
+    return (dm > 0 && dm <= 2) || (hc > 0 && hc <= 4);
+  }
+
+  function isEcoEnabled() {
+    if (perfMode === "30") return true;
+    if (perfMode === "60") return false;
+    return isLowEndDevice();
   }
 
   function applyPerfMode() {
-    const fps = getEffectiveFps();
-    document.body.classList.toggle("perf-eco", fps === 30);
+    const eco = isEcoEnabled();
+    document.body.classList.toggle("perf-eco", eco);
     document.querySelectorAll("[data-set-perf]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setPerf === perfMode);
     });
     if (els.perfStatusText) {
-      if (perfMode === "30") {
-        els.perfStatusText.textContent = "Modo atual: 30 FPS fixo (GPU Eco ativo)";
-      } else if (perfMode === "60") {
-        els.perfStatusText.textContent = "Modo atual: 60 FPS fixo (Qualidade máxima)";
-      } else if (autoEcoTriggered) {
-        els.perfStatusText.textContent = "Modo atual: Automático → 30 FPS (GPU Eco ativado p/ fluidez)";
-      } else {
-        els.perfStatusText.textContent = "Modo atual: Automático → 60 FPS (monitorando quadros)";
-      }
+      const vw = window.innerWidth || 0;
+      const vh = window.innerHeight || 0;
+      const dpr = Number(window.devicePixelRatio || 1).toFixed(2).replace(/\.00$/, "");
+      const engine = eco ? "GPU Eco (Sem Blur)" : "GPU + Liquid Glass";
+      els.perfStatusText.textContent = `Tela ${vw}×${vh} (${dpr}x) · Motor: Compositor ${engine}`;
     }
   }
 
   function setPerfMode(mode) {
     perfMode = mode === "60" || mode === "30" ? mode : "auto";
     localStorage.setItem("spindeck_perf_mode", perfMode);
-    if (perfMode === "auto") {
-      autoEcoTriggered = typeof navigator !== "undefined" && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 2;
-      emaFrameMs = 16.6;
-      perfWarmFrames = 0;
-    }
     applyPerfMode();
   }
   document.querySelectorAll("[data-set-perf]").forEach((b) => b.addEventListener("click", () => setPerfMode(b.dataset.setPerf)));
+  window.addEventListener("resize", applyPerfMode);
   applyPerfMode();
 
-  // Adaptive 60 / 30 FPS GPU-accelerated Turntable Rotation Loop
-  function startSpinLoop() {
-    const tick = (now) => {
-      const rawDtMs = now - lastRawTick;
-      lastRawTick = now;
-
-      const playing = !!(currentState && currentState.track && currentState.track.isPlaying);
-      if (perfMode === "auto" && !autoEcoTriggered && playing && !isFlippingNow && !document.hidden && rawDtMs > 5 && rawDtMs < 250) {
-        perfWarmFrames += 1;
-        if (perfWarmFrames > 12) {
-          emaFrameMs = emaFrameMs * 0.9 + rawDtMs * 0.1;
-          if (perfWarmFrames > 48 && emaFrameMs > 23.5) {
-            autoEcoTriggered = true;
-            applyPerfMode();
-          }
-        }
-      }
-
-      const fps = getEffectiveFps();
-      const minStepMs = fps === 30 ? 31.5 : 0;
-      const sinceRender = now - lastRenderTick;
-      if (minStepMs > 0 && sinceRender < minStepMs && (Math.abs(spinVelocity) > 0.25 || (playing && !isFlippingNow))) {
-        requestAnimationFrame(tick);
-        return;
-      }
-
-      const dt = Math.min(0.1, Math.max(0.001, sinceRender / 1000));
-      lastRenderTick = now;
-
-      const targetVel = (playing && !isFlippingNow) ? (rpm45 ? 270 : 200) * pitchSpeed : 0;
-      spinVelocity += (targetVel - spinVelocity) * Math.min(1, dt * 9);
-
-      if (Math.abs(spinVelocity) > 0.25) {
-        discAngle = (discAngle + spinVelocity * dt) % 360;
-        const t = "translate3d(0,0,0) rotate(" + discAngle.toFixed(2) + "deg)";
-        if (els.vinylDisc && els.vinylDisc.offsetParent !== null) {
-          els.vinylDisc.style.transform = t;
-          if (slipmatSpin && els.slipmatLayer) {
-            els.slipmatLayer.style.transform = t;
-          }
-          if (els.motorPulleyHead && document.body.getAttribute("data-chassis") === "belt") {
-            pulleyAngle = (pulleyAngle + spinVelocity * dt * 3.8) % 360;
-            els.motorPulleyHead.setAttribute("transform", "rotate(" + pulleyAngle.toFixed(2) + " 44 128)");
-          }
-        }
-        if (els.lyricsFloatingDisc && els.lyricsFloatingDisc.offsetParent !== null) {
-          els.lyricsFloatingDisc.style.transform = t;
-        }
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+  function ensureSpinAnim(key, el) {
+    if (!el || typeof el.animate !== "function") return null;
+    if (!spinAnims[key]) {
+      spinAnims[key] = el.animate(
+        [
+          { transform: "translate3d(0,0,0) rotate(0deg)" },
+          { transform: "translate3d(0,0,0) rotate(360deg)" }
+        ],
+        { duration: 1800, iterations: Infinity, easing: "linear" }
+      );
+      spinAnims[key].pause();
+    }
+    return spinAnims[key];
   }
-  startSpinLoop();
+
+  function setAnimState(key, el, active, rate) {
+    const anim = ensureSpinAnim(key, el);
+    if (!anim) return;
+    if (active && rate > 0.05) {
+      if (Math.abs(anim.playbackRate - rate) > 0.01) anim.playbackRate = rate;
+      if (anim.playState !== "running") anim.play();
+    } else if (anim.playState === "running") {
+      anim.pause();
+    }
+  }
+
+  function syncSpinPlayback() {
+    const playing = !!(currentState && currentState.track && currentState.track.isPlaying);
+    const shouldSpin = playing && !isFlippingNow;
+    const baseRate = (rpm45 ? 1.35 : 1.0) * pitchSpeed;
+    const lyricsTab = document.getElementById("tab-lyrics");
+    const lyricsVisible = !!(lyricsTab && lyricsTab.classList.contains("active"));
+    const playerTab = document.getElementById("tab-player");
+    const playerVisible = !playerTab || playerTab.classList.contains("active");
+
+    setAnimState("disc", els.vinylDisc, shouldSpin && playerVisible, baseRate);
+    setAnimState("slipmat", els.slipmatLayer, shouldSpin && playerVisible && slipmatSpin && isTransparentVinyl(), baseRate);
+    setAnimState("pulley", els.motorPulleyHead, shouldSpin && playerVisible && document.body.getAttribute("data-chassis") === "belt", baseRate * 3.8);
+    setAnimState("lyrics", els.lyricsFloatingDisc, shouldSpin && lyricsVisible, baseRate);
+  }
 
   function syncDiscSpeed() {
-    // Speed is applied smoothly per-frame in startSpinLoop()
+    syncSpinPlayback();
   }
 
   function applyRpm() {
@@ -1471,6 +1474,7 @@
   function animateFlipVisual(nextSideLabel, nextBounds) {
     if (!els.platterFlipWrap || isFlippingNow) return;
     isFlippingNow = true;
+    syncSpinPlayback();
     els.tonearm.style.transform = "";
     els.tonearm.classList.remove("engaged");
     els.tonearm.classList.add("resting");
@@ -1700,6 +1704,8 @@
   });
 
   function applyArt(artUrl) {
+    if (artUrl === lastAppliedArtUrl) return;
+    lastAppliedArtUrl = artUrl;
     if (artUrl) {
       els.labelArt.src = artUrl;
       els.labelArt.classList.add("visible");
@@ -1728,7 +1734,8 @@
     const track = state && state.track ? state.track : null;
     const isPlaying = !!(track && track.isPlaying);
 
-    if (typeof state.volume === "number") {
+    if (typeof state.volume === "number" && state.volume !== lastVolumeShown) {
+      lastVolumeShown = state.volume;
       els.volumeBar.value = state.volume;
     }
 
@@ -1742,14 +1749,19 @@
     let sideFracForArm = 0;
 
     if (track && state.activeKind !== "none") {
-      els.sourceBadge.textContent = (isPlaying ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
-      els.eqDots.classList.toggle("playing", isPlaying);
-      els.trackTitle.textContent = track.title || "Sem título";
-      els.trackArtist.textContent = track.artist || "Artista desconhecido";
-      els.trackAlbum.textContent = track.album || "";
-      els.lyricsTrackTitle.textContent = track.title || "Letras";
-      els.lyricsTrackArtist.textContent = track.artist || "";
-      els.deckLyricsTitle.textContent = (track.title || "Letras") + " — " + (track.artist || "");
+      const trackSig = `${state.activeKind}|${track.albumId || ""}|${track.trackIndex ?? 0}|${track.title || ""}|${track.artist || ""}|${track.sourceName || ""}|${isPlaying ? 1 : 0}`;
+      const trackChanged = trackSig !== lastTrackSig;
+      if (trackChanged) {
+        lastTrackSig = trackSig;
+        els.sourceBadge.textContent = (isPlaying ? "Playing in " : "Paused in ") + (track.sourceName || "Player");
+        els.eqDots.classList.toggle("playing", isPlaying);
+        els.trackTitle.textContent = track.title || "Sem título";
+        els.trackArtist.textContent = track.artist || "Artista desconhecido";
+        els.trackAlbum.textContent = track.album || "";
+        els.lyricsTrackTitle.textContent = track.title || "Letras";
+        els.lyricsTrackArtist.textContent = track.artist || "";
+        els.deckLyricsTitle.textContent = (track.title || "Letras") + " — " + (track.artist || "");
+      }
 
       let art = track.artworkUrl || "";
       if (!art) {
@@ -1841,9 +1853,15 @@
       }
 
       maybeFetchLyrics(track.title, track.artist, track.album, dur);
-      updateActiveLyricLine(pos);
-      renderLocalQueue(state.activeKind === "local" ? track : null);
+      const lyrTab = document.getElementById("tab-lyrics");
+      if (deckLyricsOpen || (lyrTab && lyrTab.classList.contains("active"))) {
+        updateActiveLyricLine(pos);
+      }
+      if (trackChanged) {
+        renderLocalQueue(state.activeKind === "local" ? track : null);
+      }
     } else {
+      lastTrackSig = "idle|" + (tidalAccount.signedIn ? 1 : 0);
       els.sourceBadge.textContent = tidalAccount.signedIn ? "TIDAL conectado" : "Pronto";
       els.eqDots.classList.remove("playing");
       els.trackTitle.textContent = "Nenhuma música tocando";
@@ -1885,6 +1903,7 @@
     els.iconPlay.classList.toggle("hidden", isPlaying);
     els.iconPause.classList.toggle("hidden", !isPlaying);
 
+    syncSpinPlayback();
     updateAmbientAudio();
   }
 
@@ -1918,13 +1937,12 @@
     });
   }
 
-  function renderLibrary() {
+  function updateLibrarySummary() {
     const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
     els.albumCountInline.textContent = String(albums.length);
     if (els.btnNextAlbumShelf) {
       els.btnNextAlbumShelf.classList.toggle("hidden", albums.length < 2);
     }
-
     if (currentLibrary.scanning) {
       els.libraryStatus.textContent = "Escaneando subpastas... (" + currentLibrary.scannedFolders + " pastas com músicas)";
     } else if (albums.length > 0) {
@@ -1932,6 +1950,12 @@
     } else {
       els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas (ex: /Music no SD) para montar sua estante.";
     }
+  }
+
+  function renderLibrary() {
+    libraryDirty = false;
+    updateLibrarySummary();
+    const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
 
     const q = (els.librarySearch.value || "").trim().toLowerCase();
     const filtered = (q
@@ -2134,7 +2158,13 @@
   window.__onSpinDeckState = applyState;
   window.__onSpinDeckLibrary = function (lib) {
     currentLibrary = lib || currentLibrary;
-    renderLibrary();
+    const libTab = document.getElementById("tab-library");
+    if (libTab && libTab.classList.contains("active")) {
+      renderLibrary();
+    } else {
+      libraryDirty = true;
+      updateLibrarySummary();
+    }
   };
 
   let pendingUpdateUrl = "";
@@ -2214,7 +2244,8 @@
       window.__onSpinDeckTidalStatus(JSON.parse(bridge.getTidalStatus()));
       applyState(JSON.parse(bridge.getState()));
       currentLibrary = JSON.parse(bridge.getLibrary());
-      renderLibrary();
+      libraryDirty = true;
+      updateLibrarySummary();
       setTimeout(() => {
         if (bridge.checkForUpdates) bridge.checkForUpdates();
       }, 3000);

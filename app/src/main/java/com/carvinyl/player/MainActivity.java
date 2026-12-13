@@ -71,7 +71,6 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageLoaded = true;
                 pushCombinedState();
-                pushLibraryState(libraryManager.getStatus());
                 pushTidalStatus();
             }
         });

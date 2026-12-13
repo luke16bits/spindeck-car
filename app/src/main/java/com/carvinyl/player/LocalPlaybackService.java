@@ -76,7 +76,7 @@ public class LocalPlaybackService extends Service {
             if (isPlaying && player != null && isPrepared) {
                 emitState();
             }
-            handler.postDelayed(this, 600);
+            handler.postDelayed(this, 1000);
         }
     };
 
