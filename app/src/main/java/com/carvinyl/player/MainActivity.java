@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
 
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
@@ -376,6 +378,10 @@ public class MainActivity extends Activity {
                     if ("favorites".equals(action)) data = tidalService.getFavorites();
                     else if ("albums".equals(action)) data = tidalService.getAlbums();
                     else if ("playlists".equals(action)) data = tidalService.getPlaylists();
+                    else if ("artists".equals(action)) data = tidalService.getFavoriteArtists();
+                    else if ("artist_albums".equals(action)) data = tidalService.getArtistPage(arg1, arg2);
+                    else if ("toggle_fav_artist".equals(action)) data = tidalService.setFavoriteArtist(arg1, "1".equals(arg2));
+                    else if ("toggle_fav_album".equals(action)) data = tidalService.setFavoriteAlbum(arg1, "1".equals(arg2));
                     else if ("collection".equals(action)) data = tidalService.getCollectionTracks(arg1, arg2);
                     else if ("search".equals(action)) data = tidalService.search(arg1);
                     else data = new JSONObject();
@@ -499,8 +505,8 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void setAmbientMix(int cracklePct, int rainPct, int firePct, boolean previewCrackle) {
-            AmbientAudioEngine.setMixer(MainActivity.this, cracklePct, rainPct, firePct, previewCrackle);
+        public void setAmbientMix(int cracklePct, int rainPct, int firePct, boolean previewCrackle, boolean keepExternal) {
+            AmbientAudioEngine.setMixer(MainActivity.this, cracklePct, rainPct, firePct, previewCrackle, keepExternal);
         }
 
         @JavascriptInterface

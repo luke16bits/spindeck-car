@@ -33,6 +33,7 @@ public final class AmbientAudioEngine {
     private static int firePct = 0;
     private static boolean playbackActive = false;
     private static boolean previewCrackle = false;
+    private static boolean keepExternal = false;
     private static boolean initializedFromPrefs = false;
     private static volatile Context appContext;
 
@@ -48,9 +49,10 @@ public final class AmbientAudioEngine {
         cracklePct = clampPct(sp.getInt("amb_crackle", 20));
         rainPct = clampPct(sp.getInt("amb_rain", 0));
         firePct = clampPct(sp.getInt("amb_fire", 0));
+        keepExternal = sp.getBoolean("amb_ext", false);
     }
 
-    public static void setMixer(Context ctx, int crackle, int rain, int fire, boolean preview) {
+    public static void setMixer(Context ctx, int crackle, int rain, int fire, boolean preview, boolean external) {
         Context appCtx = ctx.getApplicationContext();
         appContext = appCtx;
         int c = clampPct(crackle);
@@ -62,9 +64,15 @@ public final class AmbientAudioEngine {
             rainPct = r;
             firePct = f;
             previewCrackle = preview;
+            keepExternal = external;
         }
         SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        sp.edit().putInt("amb_crackle", c).putInt("amb_rain", r).putInt("amb_fire", f).apply();
+        sp.edit()
+                .putInt("amb_crackle", c)
+                .putInt("amb_rain", r)
+                .putInt("amb_fire", f)
+                .putBoolean("amb_ext", external)
+                .apply();
         scheduleSync();
     }
 
@@ -96,18 +104,19 @@ public final class AmbientAudioEngine {
 
     private static void syncNow() {
         int c, r, f;
-        boolean play, prev;
+        boolean play, prev, ext;
         synchronized (AmbientAudioEngine.class) {
             c = cracklePct;
             r = rainPct;
             f = firePct;
             play = playbackActive;
             prev = previewCrackle;
+            ext = keepExternal;
         }
 
-        float cVol = (c > 0 && (play || prev)) ? (float) Math.pow(c / 100.0, 1.35) * 0.62f : 0f;
-        float rVol = r > 0 ? (float) Math.pow(r / 100.0, 1.25) * 0.72f : 0f;
-        float fVol = f > 0 ? (float) Math.pow(f / 100.0, 1.25) * 0.60f : 0f;
+        float cVol = (c > 0 && (play || prev || ext)) ? (float) Math.pow(c / 100.0, 0.95) * 0.85f : 0f;
+        float rVol = r > 0 ? (float) Math.pow(r / 100.0, 1.1) * 0.82f : 0f;
+        float fVol = f > 0 ? (float) Math.pow(f / 100.0, 1.2) * 0.62f : 0f;
 
         if (cVol > 0f && crackleTrack == null) {
             short[] pcm = loadPcmAsset("audio/crackle_loop.pcm");

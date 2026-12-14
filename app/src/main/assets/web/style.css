@@ -297,25 +297,42 @@ body[data-ui-scale="xl"] {
 
 /* Left Sleeve Panel */
 .sleeve-panel {
-  flex: 0 0 305px;
+  flex: 0 0 325px;
   min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 10px;
-  padding-left: 6px;
-}
-
-body:not([data-ui-scale="compact"]) .sleeve-panel {
   justify-content: flex-start;
+  gap: 8px;
+  padding-left: 6px;
   padding-top: 6px;
   overflow: hidden;
 }
+
 body:not([data-ui-scale="compact"]) .sleeve-wrapper {
   display: none;
 }
-body:not([data-ui-scale="compact"]) .queue-strip {
+
+body[data-ui-scale="compact"] .sleeve-top-block {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+body[data-ui-scale="compact"] .sleeve-wrapper {
+  width: 82px;
+  height: 82px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+.sleeve-meta-col {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.queue-strip {
   flex: 1;
   min-height: 0;
   max-width: 100%;
@@ -326,7 +343,7 @@ body:not([data-ui-scale="compact"]) .queue-strip {
   gap: 6px;
   padding-right: 4px;
 }
-body:not([data-ui-scale="compact"]) .queue-chip {
+.queue-chip {
   max-width: 100%;
   width: 100%;
   text-align: left;
@@ -334,6 +351,16 @@ body:not([data-ui-scale="compact"]) .queue-chip {
   font-size: 13px;
   font-weight: 600;
   border-radius: 10px;
+}
+.track-artist.clickable {
+  cursor: pointer;
+  text-decoration: underline dotted rgba(224, 131, 53, 0.45);
+  text-underline-offset: 3px;
+}
+.sleeve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .sleeve-top-block {
@@ -1420,6 +1447,22 @@ body[data-vinyl="coke-clear"] .slipmat-layer {
   justify-content: center;
   touch-action: none;
 }
+.pitch-track:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 16px var(--accent-glow);
+}
+.pitch-track.dpad-editing {
+  outline: 2px solid #ffd199;
+  outline-offset: 3px;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(224, 131, 53, 0.45), 0 0 18px var(--accent-glow);
+}
+.hw-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 14px var(--accent-glow);
+}
 
 .pitch-ticks {
   width: 2px;
@@ -1598,11 +1641,12 @@ body.focus-mode .left-rail { display: none; }
 body.focus-mode .exit-focus-btn { display: block; }
 
 .exit-focus-btn {
+  display: none;
   position: fixed;
   top: 14px;
   right: 18px;
   z-index: 25;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.65);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 999px;
@@ -1612,9 +1656,12 @@ body.focus-mode .exit-focus-btn { display: block; }
   transition: opacity 0.4s ease;
 }
 
-body.focus-mode.controls-dimmed .bottom-dock,
-body.focus-mode.controls-dimmed .exit-focus-btn {
-  opacity: 0.08;
+body.controls-dimmed .bottom-dock,
+body.controls-dimmed .exit-focus-btn,
+body.controls-dimmed .pure-exit-dock,
+body.controls-dimmed .deck-toast {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Bottom Floating Glass Control Dock */
@@ -1881,6 +1928,84 @@ input[type="range"]::-webkit-slider-thumb {
   background: rgba(15, 11, 8, 0.86);
   border: 1px solid rgba(224, 131, 53, 0.65);
   color: var(--accent);
+}
+.tidal-kind-badge.artist {
+  border-color: rgba(120, 200, 255, 0.65);
+  color: #8dd3ff;
+}
+.card-menu-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(12, 10, 8, 0.82);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.tidal-artist-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+}
+.tidal-artist-pic {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.tidal-artist-meta { flex: 1; min-width: 0; }
+.tidal-artist-meta h3 { margin: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tidal-artist-meta span { font-size: 12.5px; color: var(--muted); }
+
+.action-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.66);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.action-sheet-card {
+  width: min(400px, 92vw);
+  background: rgba(24, 19, 15, 0.96);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78);
+}
+.action-sheet-title { font-size: 17px; font-weight: 800; }
+.action-sheet-sub { font-size: 13px; color: var(--muted); margin-top: -4px; }
+.action-sheet-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.action-sheet-buttons .action-btn {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  font-size: 14px;
 }
 
 .tidal-track-row {
@@ -2460,6 +2585,16 @@ body[data-ui-scale="xl"] .mixer-row { grid-template-columns: 180px 1fr 58px; fon
 body[data-ui-scale="xl"] .toggle-row { font-size: 16px; min-height: 42px; gap: 12px; }
 body[data-ui-scale="xl"] .toggle-row input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--accent); }
 
+body[data-ui-scale="tv"] .style-card h3,
+body[data-ui-scale="tv"] .setting-card h3 { font-size: 19px; }
+body[data-ui-scale="tv"] .chip-btn,
+body[data-ui-scale="tv"] .cat-tab-btn,
+body[data-ui-scale="tv"] .swatch-btn { font-size: 14.5px; padding: 11px 13px; min-height: 44px; }
+body[data-ui-scale="tv"] .room-card { height: 74px; font-size: 14.5px; }
+body[data-ui-scale="tv"] .mixer-row { grid-template-columns: 165px 1fr 54px; font-size: 15px; }
+body[data-ui-scale="tv"] .queue-chip { padding: 10px 13px; font-size: 14px; }
+body[data-ui-scale="tv"] .sleeve-panel { flex: 0 0 360px; }
+
 /* Responsive tuning for 7-inch car head units (large finger targets + 1-col Vitrola + 4-col Grids) */
 @media (max-width: 1280px), (max-height: 760px) {
   .studio-frame { padding: 8px 10px; gap: 10px; }
@@ -2514,8 +2649,9 @@ body[data-ui-scale="xl"] .toggle-row input[type="checkbox"] { width: 24px; heigh
     --dock-play-icon: 38px;
     --dock-pill-font: 13.5px;
   }
-  .sleeve-panel { flex: 0 0 clamp(196px, 28vw, 255px); gap: 5px; }
-  .sleeve-wrapper { width: 108px; height: 108px; }
+  .sleeve-panel { flex: 0 0 clamp(210px, 30vw, 275px); gap: 5px; }
+  body[data-ui-scale="compact"] .sleeve-wrapper { width: 68px; height: 68px; }
+  .sleeve-wrapper { width: 82px; height: 82px; }
   .track-title { font-size: 16px; }
   .pill-action { padding: 6px 10px; min-height: 34px; font-size: 12px; white-space: nowrap; }
   .bottom-dock { padding: 0 9px; gap: 6px; }

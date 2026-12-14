@@ -681,7 +681,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void emitState() {
-        AmbientAudioEngine.setPlaybackActive(this, isPlaying);
+        AmbientAudioEngine.setPlaybackActive(this, isPlaying || isBufferingTrack);
         Listener l = uiListener;
         if (l != null) {
             l.onLocalPlaybackChanged(buildSnapshot());
@@ -719,6 +719,8 @@ public class LocalPlaybackService extends Service {
             obj.put("album", albName);
             obj.put("title", track.optString("title"));
             obj.put("artist", track.optString("artist", currentAlbum.optString("artist")));
+            obj.put("artistId", track.optString("artistId", currentAlbum.optString("artistId")));
+            obj.put("tidalAlbumId", track.optString("albumId", currentAlbum.optString("tidalAlbumId")));
             obj.put("trackIndex", currentIndex);
             obj.put("tracks", currentTracks);
             obj.put("isPlaying", isPlaying);

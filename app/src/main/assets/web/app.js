@@ -58,8 +58,11 @@
     trackCounterText: document.getElementById("trackCounterText"),
     trackSidePill: document.getElementById("trackSidePill"),
     btnSleeveFlip: document.getElementById("btnSleeveFlip"),
+    btnDeckSaveShelf: document.getElementById("btnDeckSaveShelf"),
+    btnDeckArtist: document.getElementById("btnDeckArtist"),
     btnFlipSide: document.getElementById("btnFlipSide"),
     btnNextAlbumShelf: document.getElementById("btnNextAlbumShelf"),
+    viewportMeta: document.getElementById("viewportMeta"),
     counterFill: document.getElementById("counterFill"),
     errorBanner: document.getElementById("errorBanner"),
     lyricsBody: document.getElementById("lyricsBody"),
@@ -94,7 +97,17 @@
     tidalBrowseBox: document.getElementById("tidalBrowseBox"),
     tidalAuthMsg: document.getElementById("tidalAuthMsg"),
     tidalStatus: document.getElementById("tidalStatus"),
+    tidalArtistHeader: document.getElementById("tidalArtistHeader"),
+    btnTidalArtistBack: document.getElementById("btnTidalArtistBack"),
+    tidalArtistPic: document.getElementById("tidalArtistPic"),
+    tidalArtistName: document.getElementById("tidalArtistName"),
+    tidalArtistSub: document.getElementById("tidalArtistSub"),
+    btnTidalFavArtist: document.getElementById("btnTidalFavArtist"),
     tidalContentGrid: document.getElementById("tidalContentGrid"),
+    cardActionSheet: document.getElementById("cardActionSheet"),
+    actionSheetTitle: document.getElementById("actionSheetTitle"),
+    actionSheetSub: document.getElementById("actionSheetSub"),
+    actionSheetButtons: document.getElementById("actionSheetButtons"),
     tidalSearchInput: document.getElementById("tidalSearchInput"),
     btnTidalSearchClear: document.getElementById("btnTidalSearchClear"),
     btnSettingsTidalSignOut: document.getElementById("btnSettingsTidalSignOut"),
@@ -138,7 +151,19 @@
   let perfMode = localStorage.getItem("spindeck_perf_mode") || "auto";
   if (perfMode !== "auto" && perfMode !== "60" && perfMode !== "30") perfMode = "auto";
   let uiScale = localStorage.getItem("spindeck_ui_scale") || "car";
-  if (["compact", "normal", "car", "xl"].indexOf(uiScale) < 0) uiScale = "car";
+  if (["compact", "normal", "car", "xl", "tv"].indexOf(uiScale) < 0) uiScale = "car";
+  let shelfFilter = localStorage.getItem("spindeck_shelf_filter") || "all";
+  if (["all", "local", "tidal", "artists"].indexOf(shelfFilter) < 0) shelfFilter = "all";
+  let shelfSelectedArtist = "";
+  let tidalShelfAlbums = [];
+  try {
+    tidalShelfAlbums = JSON.parse(localStorage.getItem("spindeck_tidal_shelf") || "[]");
+    if (!Array.isArray(tidalShelfAlbums)) tidalShelfAlbums = [];
+  } catch (e) {
+    tidalShelfAlbums = [];
+  }
+  let currentArtistPage = null;
+  let lastTidalNonArtistState = null;
   const vinylTexCache = new Map();
   const spinAnims = { disc: null, slipmat: null, lyrics: null, pulley: null };
   let lyricsCanvasDirty = true;
@@ -226,10 +251,11 @@
   function bumpDimTimer() {
     document.body.classList.remove("controls-dimmed");
     clearTimeout(dimTimer);
-    if (autoHide && document.body.classList.contains("focus-mode")) {
+    const inSaver = document.body.classList.contains("focus-mode") || document.body.getAttribute("data-layout") === "pure";
+    if (autoHide && inSaver) {
       dimTimer = setTimeout(() => {
         document.body.classList.add("controls-dimmed");
-      }, 4000);
+      }, 10000);
     }
   }
   document.getElementById("btnToggleFocus").addEventListener("click", () => setFocusMode(true));
@@ -241,7 +267,7 @@
       setFocusMode(!document.body.classList.contains("focus-mode"));
     }
   });
-  ["pointerdown", "touchstart", "click"].forEach((ev) => {
+  ["pointerdown", "touchstart", "click", "keydown", "mousemove"].forEach((ev) => {
     document.addEventListener(ev, bumpDimTimer, { passive: true });
   });
 
@@ -336,8 +362,8 @@
   }
   function fitStageLayout() {
     const layout = document.body.getAttribute("data-layout") || "studio";
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
+    const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
+    const vh = document.documentElement.clientHeight || window.innerHeight || 720;
 
     if (layout === "pure") {
       const coreScale = Math.max(0.55, Math.min(1.85, (vw - 56) / 640, (vh - 48) / 484));
@@ -377,7 +403,13 @@
       els.btnDockLayout.textContent = "Estúdio";
       setDeckLyrics(false);
     }
-    if (layout === "pure") openTab("player");
+    if (layout === "pure") {
+      openTab("player");
+      bumpDimTimer();
+    } else if (!document.body.classList.contains("focus-mode")) {
+      document.body.classList.remove("controls-dimmed");
+      clearTimeout(dimTimer);
+    }
     requestAnimationFrame(fitStageLayout);
   }
 
@@ -816,17 +848,24 @@
   document.querySelectorAll("[data-set-slipmat]").forEach((b) => b.addEventListener("click", () => setSlipmat(b.dataset.setSlipmat)));
 
   function setUiScale(scale) {
-    if (["compact", "normal", "car", "xl"].indexOf(scale) < 0) scale = "car";
+    if (["compact", "normal", "car", "xl", "tv"].indexOf(scale) < 0) scale = "car";
     uiScale = scale;
     localStorage.setItem("spindeck_ui_scale", uiScale);
     document.body.setAttribute("data-ui-scale", uiScale);
+    if (els.viewportMeta) {
+      if (uiScale === "tv") {
+        els.viewportMeta.setAttribute("content", "width=1280, user-scalable=no");
+      } else {
+        els.viewportMeta.setAttribute("content", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no");
+      }
+    }
     document.querySelectorAll("[data-set-ui-scale]").forEach((b) => {
       b.classList.toggle("active", b.dataset.setUiScale === uiScale);
     });
-    requestAnimationFrame(() => {
+    setTimeout(() => {
       fitStageLayout();
       applyPerfMode();
-    });
+    }, 60);
   }
   document.querySelectorAll("[data-set-ui-scale]").forEach((b) => b.addEventListener("click", () => setUiScale(b.dataset.setUiScale)));
   setUiScale(uiScale);
@@ -1070,11 +1109,11 @@
   function updateAmbientAudio() {
     const previewingCrackle = Date.now() < cracklePreviewUntil;
     if (bridge && bridge.setAmbientMix) {
-      const sig = `${mix.crackle}|${mix.rain}|${mix.fire}|${previewingCrackle ? 1 : 0}`;
+      const sig = `${mix.crackle}|${mix.rain}|${mix.fire}|${previewingCrackle ? 1 : 0}|${ambientOnExternal ? 1 : 0}`;
       if (sig === lastAmbientSyncSig) return;
       lastAmbientSyncSig = sig;
       try {
-        bridge.setAmbientMix(mix.crackle, mix.rain, mix.fire, previewingCrackle);
+        bridge.setAmbientMix(mix.crackle, mix.rain, mix.fire, previewingCrackle, ambientOnExternal);
       } catch (e) {
       }
       return;
@@ -1384,7 +1423,219 @@
     els.btnTidalSearchClear.addEventListener("click", clearSearchToAlbums);
   }
 
+  // --- Saved TIDAL Shelf & Quick Action Sheet ---
+  function saveTidalShelf() {
+    localStorage.setItem("spindeck_tidal_shelf", JSON.stringify(tidalShelfAlbums));
+    updateLibrarySummary();
+    libraryDirty = true;
+    const libTab = document.getElementById("tab-library");
+    if (libTab && libTab.classList.contains("active")) renderLibrary();
+    syncDeckActionButtons();
+  }
+
+  function isInTidalShelf(id) {
+    return !!id && tidalShelfAlbums.some((a) => String(a.id) === String(id));
+  }
+
+  function buildTrackTidalAlbumObj(track) {
+    if (!track) return null;
+    const hasTidal = !!(track.tidalAlbumId || track.tidalTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].tidalTrackId));
+    if (!hasTidal) return null;
+    const albId = track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId) || ("tidal-" + (track.album || track.title || "col").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+    return {
+      id: String(albId),
+      isTidal: true,
+      hasAlbumId: !!(track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId)),
+      title: track.album || track.title || "Álbum TIDAL",
+      artist: track.artist || "TIDAL",
+      artistId: track.artistId || (track.tracks && track.tracks[0] && track.tracks[0].artistId) || "",
+      coverUrl: track.artworkUrl || "",
+      trackCount: Array.isArray(track.tracks) ? track.tracks.length : 1,
+      tracks: Array.isArray(track.tracks) ? track.tracks : []
+    };
+  }
+
+  function toggleTidalShelfAlbum(albObj) {
+    if (!albObj || !albObj.id) return false;
+    const idx = tidalShelfAlbums.findIndex((a) => String(a.id) === String(albObj.id));
+    if (idx >= 0) {
+      tidalShelfAlbums.splice(idx, 1);
+      saveTidalShelf();
+      showDeckToast("Removido da Estante: " + (albObj.title || ""));
+      return false;
+    } else {
+      tidalShelfAlbums.unshift({
+        id: String(albObj.id),
+        isTidal: true,
+        hasAlbumId: albObj.hasAlbumId !== false,
+        title: albObj.title || "Álbum TIDAL",
+        artist: albObj.artist || "TIDAL",
+        artistId: albObj.artistId || "",
+        coverUrl: albObj.coverUrl || "",
+        trackCount: albObj.trackCount || (Array.isArray(albObj.tracks) ? albObj.tracks.length : 0),
+        tracks: Array.isArray(albObj.tracks) ? albObj.tracks.slice(0, 60) : []
+      });
+      saveTidalShelf();
+      showDeckToast("Salvo na Estante: " + (albObj.title || ""));
+      return true;
+    }
+  }
+
+  function closeActionSheet() {
+    if (!els.cardActionSheet) return;
+    els.cardActionSheet.classList.add("hidden");
+    els.actionSheetButtons.innerHTML = "";
+  }
+
+  function openActionSheet(title, subtitle, actions) {
+    if (!els.cardActionSheet) return;
+    els.actionSheetTitle.textContent = title || "Opções";
+    els.actionSheetSub.textContent = subtitle || "";
+    els.actionSheetButtons.innerHTML = "";
+    actions.forEach((act) => {
+      const btn = document.createElement("button");
+      btn.className = "action-btn" + (act.primary ? " primary" : "");
+      btn.textContent = act.label;
+      btn.addEventListener("click", () => {
+        closeActionSheet();
+        if (act.onClick) act.onClick();
+      });
+      els.actionSheetButtons.appendChild(btn);
+    });
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "action-btn";
+    cancelBtn.textContent = "Fechar";
+    cancelBtn.addEventListener("click", closeActionSheet);
+    els.actionSheetButtons.appendChild(cancelBtn);
+    els.cardActionSheet.classList.remove("hidden");
+    const first = els.actionSheetButtons.querySelector("button");
+    if (first) first.focus();
+  }
+  if (els.cardActionSheet) {
+    els.cardActionSheet.addEventListener("click", (e) => {
+      if (e.target === els.cardActionSheet) closeActionSheet();
+    });
+  }
+
+  function attachCardMenuBehavior(card, openMenuFn) {
+    let lpTimer = null;
+    let firedLong = false;
+    card.addEventListener("pointerdown", (e) => {
+      if (e.target && e.target.closest && e.target.closest(".card-menu-btn")) return;
+      firedLong = false;
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => {
+        firedLong = true;
+        openMenuFn();
+      }, 520);
+    });
+    ["pointerup", "pointercancel", "pointermove"].forEach((ev) => {
+      card.addEventListener(ev, () => clearTimeout(lpTimer));
+    });
+    card.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenuFn();
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "ContextMenu" || e.key === "m" || e.key === "M" || (e.repeat && (e.key === "Enter" || e.key === " "))) {
+        e.preventDefault();
+        e.stopPropagation();
+        openMenuFn();
+      }
+    });
+    return () => {
+      if (firedLong) {
+        firedLong = false;
+        return true;
+      }
+      return false;
+    };
+  }
+
+  function hideArtistHeader() {
+    currentArtistPage = null;
+    if (els.tidalArtistHeader) els.tidalArtistHeader.classList.add("hidden");
+  }
+
+  function renderArtistHeaderFavBtn() {
+    if (!els.btnTidalFavArtist || !currentArtistPage) return;
+    els.btnTidalFavArtist.textContent = currentArtistPage.isFavorite ? "★ Artista Favorito" : "☆ Favoritar Artista";
+    els.btnTidalFavArtist.classList.toggle("primary", !currentArtistPage.isFavorite);
+  }
+
+  function openTidalArtistPage(artistId, artistName) {
+    openTab("tidal");
+    if (!tidalAccount.signedIn) {
+      els.tidalAuthMsg.textContent = "Entre no TIDAL para abrir álbuns do artista.";
+      return;
+    }
+    if (!currentArtistPage) {
+      lastTidalNonArtistState = tidalTab;
+    }
+    if (els.tidalArtistHeader) {
+      els.tidalArtistHeader.classList.remove("hidden");
+      els.tidalArtistName.textContent = artistName || "Artista";
+      els.tidalArtistSub.textContent = "Carregando discografia no TIDAL...";
+      els.tidalArtistPic.src = "";
+    }
+    els.tidalStatus.textContent = `Carregando álbuns de ${artistName || "artista"}...`;
+    els.tidalContentGrid.innerHTML = "";
+
+    callTidal("artist_albums", artistId || "", artistName || "").then((res) => {
+      if (!res.ok) {
+        els.tidalStatus.textContent = res.error || "Não foi possível carregar o artista.";
+        return;
+      }
+      const d = res.data || {};
+      const art = d.artist || {};
+      const albums = d.albums || [];
+      currentArtistPage = {
+        id: art.id || artistId || "",
+        name: art.name || artistName || "Artista",
+        pictureUrl: art.pictureUrl || "",
+        isFavorite: !!d.isFavorite,
+        albums
+      };
+      if (els.tidalArtistHeader) {
+        els.tidalArtistHeader.classList.remove("hidden");
+        els.tidalArtistName.textContent = currentArtistPage.name;
+        els.tidalArtistSub.textContent = `${albums.length} lançamentos no TIDAL`;
+        els.tidalArtistPic.src = currentArtistPage.pictureUrl || "";
+        renderArtistHeaderFavBtn();
+      }
+      renderTidalCollections(albums, `${currentArtistPage.name} · Álbuns`, true);
+    });
+  }
+
+  if (els.btnTidalArtistBack) {
+    els.btnTidalArtistBack.addEventListener("click", () => {
+      hideArtistHeader();
+      loadTidalTab(lastTidalNonArtistState || tidalTab || "albums");
+    });
+  }
+  if (els.btnTidalFavArtist) {
+    els.btnTidalFavArtist.addEventListener("click", () => {
+      if (!currentArtistPage || !currentArtistPage.id) return;
+      const nextFav = !currentArtistPage.isFavorite;
+      els.btnTidalFavArtist.disabled = true;
+      callTidal("toggle_fav_artist", currentArtistPage.id, nextFav ? "1" : "0").then((res) => {
+        els.btnTidalFavArtist.disabled = false;
+        if (!res.ok) {
+          els.tidalStatus.textContent = res.error || "Não foi possível atualizar favorito.";
+          return;
+        }
+        currentArtistPage.isFavorite = nextFav;
+        renderArtistHeaderFavBtn();
+        els.tidalStatus.textContent = nextFav
+          ? `${currentArtistPage.name} adicionado aos Artistas Favoritos!`
+          : `${currentArtistPage.name} removido dos Artistas Favoritos.`;
+      });
+    });
+  }
+
   function loadTidalTab(kind) {
+    hideArtistHeader();
     els.tidalStatus.textContent = "Carregando do TIDAL...";
     els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
@@ -1400,11 +1651,14 @@
         renderTidalCollections(d.albums || [], "Álbuns salvos no TIDAL");
       } else if (kind === "playlists") {
         renderTidalCollections(d.playlists || [], "Suas Playlists no TIDAL");
+      } else if (kind === "artists") {
+        renderTidalArtists(d.artists || [], "Artistas Favoritos no TIDAL");
       }
     });
   }
 
   function runTidalSearch(q) {
+    hideArtistHeader();
     els.tidalStatus.textContent = `Buscando "${q}" no TIDAL...`;
     els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
@@ -1415,44 +1669,129 @@
         return;
       }
       const d = res.data || {};
-      renderTidalTracks(d.tracks || [], `Busca: ${q}`, d.albums || []);
+      renderTidalTracks(d.tracks || [], `Busca: ${q}`, d.albums || [], d.artists || []);
     });
   }
 
-  function renderTidalTracks(tracks, label, extraAlbums) {
+  function renderTidalArtists(artists, label) {
+    els.tidalContentGrid.classList.add("grid");
+    els.tidalContentGrid.innerHTML = "";
+    els.tidalStatus.textContent = `${label} · ${artists.length} artistas`;
+    artists.forEach((art) => {
+      const card = document.createElement("div");
+      card.className = "album-card";
+      card.tabIndex = 0;
+      card.innerHTML = `<div class="album-cover">${art.pictureUrl ? `<img src="${art.pictureUrl}" />` : "ARTISTA"}<span class="tidal-kind-badge artist">ARTISTA</span></div><div class="album-name">${escapeHtml(art.name)}</div><div class="album-sub">Ver álbuns no TIDAL</div>`;
+      const go = () => openTidalArtistPage(art.id, art.name);
+      card.addEventListener("click", go);
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(); });
+      els.tidalContentGrid.appendChild(card);
+    });
+  }
+
+  function createAlbumCardActions(item) {
+    const isAlbum = (item.kind || "album") === "album";
+    const inShelf = isAlbum && isInTidalShelf(item.id);
+    const actions = [
+      {
+        label: isAlbum ? "▶ Tocar álbum na vitrola" : "▶ Tocar playlist na vitrola",
+        primary: true,
+        onClick: () => openTidalCollection(item.kind || "album", item.id, item.title)
+      }
+    ];
+    if (isAlbum && (item.artistId || item.artist)) {
+      actions.push({
+        label: `👤 Ver álbuns de ${item.artist || "artista"}`,
+        onClick: () => openTidalArtistPage(item.artistId || "", item.artist || "")
+      });
+    }
+    if (isAlbum) {
+      actions.push({
+        label: inShelf ? "★ Remover da Estante" : "+ Salvar álbum na Estante",
+        onClick: () => toggleTidalShelfAlbum({ ...item, isTidal: true, hasAlbumId: true })
+      });
+      actions.push({
+        label: "☆ Favoritar álbum no TIDAL",
+        onClick: () => {
+          callTidal("toggle_fav_album", item.id, "1").then((r) => {
+            showDeckToast(r.ok ? "Álbum favoritado no TIDAL!" : (r.error || "Erro ao favoritar"));
+          });
+        }
+      });
+    }
+    return actions;
+  }
+
+  function renderTidalTracks(tracks, label, extraAlbums, extraArtists) {
     els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
     const albumCount = Array.isArray(extraAlbums) ? extraAlbums.length : 0;
-    els.tidalStatus.textContent = albumCount > 0
-      ? `${label} · ${tracks.length} faixas · ${albumCount} álbuns`
-      : `${label} · ${tracks.length} faixas`;
+    const artistCount = Array.isArray(extraArtists) ? extraArtists.length : 0;
+    els.tidalStatus.textContent = `${label} · ${tracks.length} faixas`
+      + (albumCount > 0 ? ` · ${albumCount} álbuns` : "")
+      + (artistCount > 0 ? ` · ${artistCount} artistas` : "");
+
+    if (Array.isArray(extraArtists) && extraArtists.length > 0) {
+      extraArtists.slice(0, 4).forEach((art) => {
+        const card = document.createElement("div");
+        card.className = "album-card";
+        card.tabIndex = 0;
+        card.innerHTML = `<div class="album-cover">${art.pictureUrl ? `<img src="${art.pictureUrl}" />` : "ARTISTA"}<span class="tidal-kind-badge artist">ARTISTA</span></div><div class="album-name">${escapeHtml(art.name)}</div><div class="album-sub">Ver álbuns no TIDAL</div>`;
+        const go = () => openTidalArtistPage(art.id, art.name);
+        card.addEventListener("click", go);
+        card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(); });
+        els.tidalContentGrid.appendChild(card);
+      });
+    }
+
     if (Array.isArray(extraAlbums) && extraAlbums.length > 0) {
       extraAlbums.slice(0, 8).forEach((alb) => {
         const card = document.createElement("div");
         card.className = "album-card";
         card.tabIndex = 0;
-        card.innerHTML = `<div class="album-cover">${alb.coverUrl ? `<img src="${alb.coverUrl}" />` : "TIDAL"}<span class="tidal-kind-badge">ÁLBUM</span></div><div class="album-name">${escapeHtml(alb.title)}</div><div class="album-sub">${escapeHtml(alb.artist)}${alb.trackCount ? " · " + alb.trackCount + " fx" : ""}</div>`;
-        card.addEventListener("click", () => openTidalCollection("album", alb.id, alb.title));
+        card.innerHTML = `<div class="album-cover">${alb.coverUrl ? `<img src="${alb.coverUrl}" />` : "TIDAL"}<span class="tidal-kind-badge">ÁLBUM</span><button class="card-menu-btn" title="Opções" tabindex="-1">⋮</button></div><div class="album-name">${escapeHtml(alb.title)}</div><div class="album-sub">${escapeHtml(alb.artist)}${alb.trackCount ? " · " + alb.trackCount + " fx" : ""}</div>`;
+        const openMenu = () => openActionSheet(alb.title, alb.artist, createAlbumCardActions(alb));
+        const wasLong = attachCardMenuBehavior(card, openMenu);
+        card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
+        card.addEventListener("click", () => { if (!wasLong()) openTidalCollection("album", alb.id, alb.title); });
         card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection("album", alb.id, alb.title); });
         els.tidalContentGrid.appendChild(card);
       });
     }
+
     tracks.forEach((t, idx) => {
       const card = document.createElement("div");
       card.className = "album-card";
       card.tabIndex = 0;
-      card.innerHTML = `<div class="album-cover">${t.artworkUrl ? `<img src="${t.artworkUrl}" />` : "TIDAL"}</div><div class="album-name">${escapeHtml(t.title)}</div><div class="album-sub">${escapeHtml(t.artist)}${t.album ? " · " + escapeHtml(t.album) : ""}</div>`;
+      card.innerHTML = `<div class="album-cover">${t.artworkUrl ? `<img src="${t.artworkUrl}" />` : "TIDAL"}<button class="card-menu-btn" title="Opções" tabindex="-1">⋮</button></div><div class="album-name">${escapeHtml(t.title)}</div><div class="album-sub">${escapeHtml(t.artist)}${t.album ? " · " + escapeHtml(t.album) : ""}</div>`;
       const playIt = () => {
         if (bridge) bridge.playTidalQueue(JSON.stringify(tracks), idx, label);
         openTab("player");
       };
-      card.addEventListener("click", playIt);
+      const openMenu = () => {
+        const acts = [{ label: "▶ Tocar faixa", primary: true, onClick: playIt }];
+        if (t.albumId) {
+          acts.push({ label: `💿 Abrir álbum "${t.album || "Álbum"}"`, onClick: () => openTidalCollection("album", t.albumId, t.album || t.title) });
+          acts.push({
+            label: isInTidalShelf(t.albumId) ? "★ Remover álbum da Estante" : "+ Salvar álbum na Estante",
+            onClick: () => toggleTidalShelfAlbum({ id: t.albumId, isTidal: true, hasAlbumId: true, title: t.album || t.title, artist: t.artist, artistId: t.artistId || "", coverUrl: t.artworkUrl || "", trackCount: 0 })
+          });
+        }
+        if (t.artistId || t.artist) {
+          acts.push({ label: `👤 Álbuns de ${t.artist || "artista"}`, onClick: () => openTidalArtistPage(t.artistId || "", t.artist || "") });
+        }
+        openActionSheet(t.title, t.artist, acts);
+      };
+      const wasLong = attachCardMenuBehavior(card, openMenu);
+      card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
+      card.addEventListener("click", () => { if (!wasLong()) playIt(); });
       card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playIt(); });
       els.tidalContentGrid.appendChild(card);
     });
   }
 
-  function renderTidalCollections(items, label) {
+  function renderTidalCollections(items, label, keepArtistHeader) {
+    if (!keepArtistHeader) hideArtistHeader();
     els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
     els.tidalStatus.textContent = `${label} · ${items.length} itens`;
@@ -1460,8 +1799,14 @@
       const card = document.createElement("div");
       card.className = "album-card";
       card.tabIndex = 0;
-      card.innerHTML = `<div class="album-cover">${item.coverUrl ? `<img src="${item.coverUrl}" />` : "TIDAL"}</div><div class="album-name">${escapeHtml(item.title)}</div><div class="album-sub">${escapeHtml(item.artist || "")}</div>`;
-      card.addEventListener("click", () => openTidalCollection(item.kind || "album", item.id, item.title));
+      const badge = (item.kind || "album") === "album" && isInTidalShelf(item.id)
+        ? `<span class="tidal-kind-badge">★ ESTANTE</span>`
+        : "";
+      card.innerHTML = `<div class="album-cover">${item.coverUrl ? `<img src="${item.coverUrl}" />` : "TIDAL"}${badge}<button class="card-menu-btn" title="Opções" tabindex="-1">⋮</button></div><div class="album-name">${escapeHtml(item.title)}</div><div class="album-sub">${escapeHtml(item.artist || "")}</div>`;
+      const openMenu = () => openActionSheet(item.title, item.artist, createAlbumCardActions(item));
+      const wasLong = attachCardMenuBehavior(card, openMenu);
+      card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
+      card.addEventListener("click", () => { if (!wasLong()) openTidalCollection(item.kind || "album", item.id, item.title); });
       card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection(item.kind || "album", item.id, item.title); });
       els.tidalContentGrid.appendChild(card);
     });
@@ -1787,6 +2132,63 @@
       }
     });
   }
+  function syncDeckActionButtons() {
+    const track = currentState && currentState.track && currentState.activeKind !== "none" ? currentState.track : null;
+    const albObj = buildTrackTidalAlbumObj(track);
+    if (els.btnDeckSaveShelf) {
+      els.btnDeckSaveShelf.classList.toggle("hidden", !albObj);
+      if (albObj) {
+        const saved = isInTidalShelf(albObj.id);
+        els.btnDeckSaveShelf.textContent = saved ? "★ Na Estante" : "+ Estante";
+        els.btnDeckSaveShelf.classList.toggle("active", saved);
+      }
+    }
+    const canArtist = !!(track && (track.artist || track.artistId) && tidalAccount && tidalAccount.signedIn);
+    if (els.btnDeckArtist) {
+      els.btnDeckArtist.classList.toggle("hidden", !canArtist);
+    }
+    if (els.trackArtist) {
+      els.trackArtist.classList.toggle("clickable", canArtist);
+    }
+  }
+  if (els.btnDeckSaveShelf) {
+    els.btnDeckSaveShelf.addEventListener("click", () => {
+      const track = currentState && currentState.track ? currentState.track : null;
+      const albObj = buildTrackTidalAlbumObj(track);
+      if (albObj) toggleTidalShelfAlbum(albObj);
+    });
+  }
+  function triggerCurrentArtistView() {
+    const track = currentState && currentState.track ? currentState.track : null;
+    if (!track || (!track.artist && !track.artistId)) return;
+    openTidalArtistPage(track.artistId || "", track.artist || "");
+  }
+  if (els.btnDeckArtist) els.btnDeckArtist.addEventListener("click", triggerCurrentArtistView);
+  if (els.trackArtist) {
+    els.trackArtist.addEventListener("click", () => {
+      if (els.trackArtist.classList.contains("clickable")) triggerCurrentArtistView();
+    });
+    els.trackArtist.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && els.trackArtist.classList.contains("clickable")) {
+        e.preventDefault();
+        triggerCurrentArtistView();
+      }
+    });
+  }
+
+  document.querySelectorAll(".shelf-sort-pills [data-shelf-filter]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.shelfFilter === shelfFilter);
+    btn.addEventListener("click", () => {
+      shelfFilter = btn.dataset.shelfFilter;
+      shelfSelectedArtist = "";
+      localStorage.setItem("spindeck_shelf_filter", shelfFilter);
+      document.querySelectorAll(".shelf-sort-pills [data-shelf-filter]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      renderLibrary();
+    });
+  });
+
   document.querySelectorAll(".shelf-sort-pills [data-sort]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.sort === librarySort);
     btn.addEventListener("click", () => {
@@ -2003,6 +2405,7 @@
 
     syncSpinPlayback();
     updateAmbientAudio();
+    syncDeckActionButtons();
   }
 
   function renderLocalQueue(track) {
@@ -2036,42 +2439,104 @@
   }
 
   function updateLibrarySummary() {
-    const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
-    els.albumCountInline.textContent = String(albums.length);
+    const localAlbums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
+    const totalCount = localAlbums.length + tidalShelfAlbums.length;
+    els.albumCountInline.textContent = String(totalCount);
     if (els.btnNextAlbumShelf) {
-      els.btnNextAlbumShelf.classList.toggle("hidden", albums.length < 2);
+      els.btnNextAlbumShelf.classList.toggle("hidden", localAlbums.length < 2);
     }
     if (currentLibrary.scanning) {
       els.libraryStatus.textContent = "Escaneando subpastas... (" + currentLibrary.scannedFolders + " pastas com músicas)";
-    } else if (albums.length > 0) {
-      els.libraryStatus.textContent = (currentLibrary.masterName || "Pasta mestre") + " · " + albums.length + (albums.length === 1 ? " disco na estante" : " discos na estante");
+    } else if (totalCount > 0) {
+      const parts = [];
+      if (localAlbums.length > 0) parts.push(`${localAlbums.length} locais`);
+      if (tidalShelfAlbums.length > 0) parts.push(`${tidalShelfAlbums.length} TIDAL`);
+      els.libraryStatus.textContent = `${totalCount} discos na estante (${parts.join(" · ")})`;
     } else {
-      els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas (ex: /Music no SD) para montar sua estante.";
+      els.libraryStatus.textContent = "Selecione sua pasta mestre de músicas ou salve álbuns do TIDAL na Estante.";
     }
   }
 
   function renderLibrary() {
     libraryDirty = false;
     updateLibrarySummary();
-    const albums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
+    const localAlbums = (Array.isArray(currentLibrary.albums) ? currentLibrary.albums : []).map((a) => ({ ...a, isTidal: false }));
+    const savedTidal = tidalShelfAlbums.map((a) => ({ ...a, isTidal: true }));
+    let combined = shelfFilter === "local"
+      ? localAlbums
+      : (shelfFilter === "tidal" ? savedTidal : localAlbums.concat(savedTidal));
 
     const q = (els.librarySearch.value || "").trim().toLowerCase();
-    const filtered = (q
-      ? albums.filter((a) =>
-          (a.title || "").toLowerCase().includes(q) ||
-          (a.artist || "").toLowerCase().includes(q) ||
-          (a.folderName || "").toLowerCase().includes(q)
-        )
-      : albums.slice()
-    ).sort((a, b) => {
+    if (q) {
+      combined = combined.filter((a) =>
+        (a.title || "").toLowerCase().includes(q) ||
+        (a.artist || "").toLowerCase().includes(q) ||
+        (a.folderName || "").toLowerCase().includes(q)
+      );
+    }
+
+    const activeAlbumId = currentState && currentState.track ? (currentState.track.albumId || "") : "";
+    els.albumGrid.innerHTML = "";
+
+    if (shelfFilter === "artists" && !shelfSelectedArtist) {
+      const map = new Map();
+      combined.forEach((alb) => {
+        const key = (alb.artist || "Artista desconhecido").trim();
+        const kLow = key.toLowerCase();
+        if (!map.has(kLow)) map.set(kLow, { name: key, albums: [], artistId: alb.artistId || "" });
+        const g = map.get(kLow);
+        g.albums.push(alb);
+        if (!g.artistId && alb.artistId) g.artistId = alb.artistId;
+      });
+      const artists = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+      artists.forEach((group) => {
+        const card = document.createElement("div");
+        card.className = "album-card";
+        card.tabIndex = 0;
+        const first = group.albums[0];
+        let coverSrc = first.isTidal ? (first.coverUrl || "") : (first.hasCover && bridge ? bridge.getAlbumCover(first.id) : "");
+        card.innerHTML = `<div class="album-cover">${coverSrc ? `<img src="${coverSrc}" />` : "ARTISTA"}<span class="tidal-kind-badge artist">ARTISTA</span></div><div class="album-name">${escapeHtml(group.name)}</div><div class="album-sub">${group.albums.length} ${group.albums.length === 1 ? "álbum na Estante" : "álbuns na Estante"}</div>`;
+        const openGrp = () => {
+          shelfSelectedArtist = group.name;
+          renderLibrary();
+        };
+        card.addEventListener("click", openGrp);
+        card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openGrp(); });
+        els.albumGrid.appendChild(card);
+      });
+      return;
+    }
+
+    if (shelfFilter === "artists" && shelfSelectedArtist) {
+      combined = combined.filter((a) => (a.artist || "").trim().toLowerCase() === shelfSelectedArtist.toLowerCase());
+      const backCard = document.createElement("div");
+      backCard.className = "album-card";
+      backCard.tabIndex = 0;
+      backCard.innerHTML = `<div class="album-cover">←</div><div class="album-name">Todos os Artistas</div><div class="album-sub">${escapeHtml(shelfSelectedArtist)}</div>`;
+      const goBack = () => { shelfSelectedArtist = ""; renderLibrary(); };
+      backCard.addEventListener("click", goBack);
+      backCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") goBack(); });
+      els.albumGrid.appendChild(backCard);
+
+      if (tidalAccount && tidalAccount.signedIn) {
+        const tidalCard = document.createElement("div");
+        tidalCard.className = "album-card";
+        tidalCard.tabIndex = 0;
+        tidalCard.innerHTML = `<div class="album-cover">TIDAL<span class="tidal-kind-badge">ONLINE</span></div><div class="album-name">Mais no TIDAL</div><div class="album-sub">Ver álbuns de ${escapeHtml(shelfSelectedArtist)}</div>`;
+        const goTidal = () => openTidalArtistPage("", shelfSelectedArtist);
+        tidalCard.addEventListener("click", goTidal);
+        tidalCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") goTidal(); });
+        els.albumGrid.appendChild(tidalCard);
+      }
+    }
+
+    const filtered = combined.slice().sort((a, b) => {
       if (librarySort === "tracks") return (b.trackCount || 0) - (a.trackCount || 0);
       return (a.title || a.folderName || "").localeCompare(b.title || b.folderName || "");
     });
 
-    const activeAlbumId = currentState && currentState.track ? (currentState.track.albumId || "") : "";
-    els.albumGrid.innerHTML = "";
     filtered.forEach((album) => {
-      const isActive = activeAlbumId && album.id === activeAlbumId;
+      const isActive = !album.isTidal && activeAlbumId && album.id === activeAlbumId;
       const card = document.createElement("div");
       card.className = "album-card" + (isActive ? " playing-album" : "");
       card.tabIndex = 0;
@@ -2084,7 +2549,19 @@
 
       const cov = document.createElement("div");
       cov.className = "album-cover";
-      if (album.hasCover && bridge) {
+      if (album.isTidal) {
+        if (album.coverUrl) {
+          const img = document.createElement("img");
+          img.src = album.coverUrl;
+          cov.appendChild(img);
+        } else {
+          cov.textContent = "TIDAL";
+        }
+        const badge = document.createElement("span");
+        badge.className = "tidal-kind-badge";
+        badge.textContent = "TIDAL";
+        cov.appendChild(badge);
+      } else if (album.hasCover && bridge) {
         const dataUrl = bridge.getAlbumCover(album.id);
         if (dataUrl) {
           const img = document.createElement("img");
@@ -2114,17 +2591,38 @@
       const sub = document.createElement("div");
       sub.className = "album-sub";
       const sidesText = (album.trackCount || 0) >= 2 ? " · Lado A/B" : "";
-      sub.textContent = (album.artist || "Local") + " · " + album.trackCount + " faixas" + sidesText;
+      sub.textContent = (album.artist || (album.isTidal ? "TIDAL" : "Local")) + (album.trackCount ? " · " + album.trackCount + " faixas" + sidesText : "");
 
       card.appendChild(stage);
       card.appendChild(name);
       card.appendChild(sub);
 
       const playAlbum = () => {
-        if (bridge) bridge.playLocalAlbum(album.id, 0);
-        openTab("player");
+        if (album.isTidal) {
+          if (album.hasAlbumId && album.id && !album.id.startsWith("tidal-")) {
+            openTidalCollection("album", album.id, album.title);
+          } else if (Array.isArray(album.tracks) && album.tracks.length > 0 && bridge) {
+            bridge.playTidalQueue(JSON.stringify(album.tracks), 0, album.title);
+            openTab("player");
+          }
+        } else {
+          if (bridge) bridge.playLocalAlbum(album.id, 0);
+          openTab("player");
+        }
       };
-      card.addEventListener("click", playAlbum);
+
+      const openMenu = () => {
+        const acts = [{ label: "▶ Tocar disco na vitrola", primary: true, onClick: playAlbum }];
+        if (album.artist && tidalAccount && tidalAccount.signedIn) {
+          acts.push({ label: `👤 Ver álbuns de ${album.artist} no TIDAL`, onClick: () => openTidalArtistPage(album.artistId || "", album.artist) });
+        }
+        if (album.isTidal) {
+          acts.push({ label: "🗑 Remover da Estante", onClick: () => toggleTidalShelfAlbum(album) });
+        }
+        openActionSheet(album.title || album.folderName, album.artist || "", acts);
+      };
+      const wasLong = attachCardMenuBehavior(card, openMenu);
+      card.addEventListener("click", () => { if (!wasLong()) playAlbum(); });
       card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playAlbum(); });
 
       els.albumGrid.appendChild(card);
@@ -2274,7 +2772,7 @@
         const candidates = [
           document.querySelector("#localQueueBar .queue-chip.active"),
           document.querySelector("#localQueueBar .queue-chip"),
-          document.getElementById("ttBtnStart"),
+          document.getElementById("btnPlinthPower"),
           document.getElementById("btnQuickTidal"),
           document.getElementById("btnFlipSide"),
         ];
@@ -2413,6 +2911,104 @@
       }
     }
 
+    // Pitch Fader D-pad navigation & editing (Enter/OK -> Up/Down +/-1%)
+    if (t === els.pitchTrack) {
+      if (key === "Enter" || key === " " || kc === 13 || kc === 23) {
+        e.preventDefault();
+        e.stopPropagation();
+        const on = !els.pitchTrack.classList.contains("dpad-editing");
+        clearRangeEditing(null);
+        els.pitchTrack.classList.toggle("dpad-editing", on);
+        if (on) showDeckToast("Ajustando Pitch com ↑ / ↓ (OK ou Voltar para sair)");
+        return;
+      }
+      if (key === "ArrowUp" || kc === 38) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (els.pitchTrack.classList.contains("dpad-editing")) {
+          updatePitchUi(pitchSpeed + 0.01, true);
+        } else {
+          focusEl(els.btnFlipSide) || focusEl(document.getElementById("btnPlinthPower"));
+        }
+        return;
+      }
+      if (key === "ArrowDown" || kc === 40) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (els.pitchTrack.classList.contains("dpad-editing")) {
+          updatePitchUi(pitchSpeed - 0.01, true);
+        } else {
+          focusEl(document.getElementById("volumeBar")) || focusEl(document.getElementById("btnDockLayout"));
+        }
+        return;
+      }
+      if (key === "ArrowLeft" || kc === 37) {
+        e.preventDefault();
+        e.stopPropagation();
+        els.pitchTrack.classList.remove("dpad-editing");
+        focusEl(els.btnSpeed45) || focusEl(document.getElementById("btnPlinthPower"));
+        return;
+      }
+      if (key === "ArrowRight" || kc === 39) {
+        e.preventDefault();
+        e.stopPropagation();
+        els.pitchTrack.classList.remove("dpad-editing");
+        return;
+      }
+    }
+
+    // Turntable hardware buttons (START/STOP, 33, 45, SIDE A/B) D-pad flow
+    const hwIds = ["btnFlipSide", "btnPlinthPower", "btnSpeed33", "btnSpeed45"];
+    if (t && hwIds.indexOf(t.id) >= 0) {
+      if (key === "ArrowRight" || kc === 39) {
+        e.preventDefault();
+        if (t.id === "btnPlinthPower") focusEl(els.btnSpeed33);
+        else if (t.id === "btnSpeed33") focusEl(els.btnSpeed45);
+        else if (t.id === "btnSpeed45" || t.id === "btnFlipSide") focusEl(els.pitchTrack);
+        return;
+      }
+      if (key === "ArrowLeft" || kc === 37) {
+        e.preventDefault();
+        if (t.id === "btnSpeed45") focusEl(els.btnSpeed33);
+        else if (t.id === "btnSpeed33") focusEl(document.getElementById("btnPlinthPower"));
+        else {
+          focusEl(document.querySelector("#localQueueBar .queue-chip.active")) ||
+            focusEl(document.querySelector("#localQueueBar .queue-chip")) ||
+            focusEl(document.getElementById("btnQuickTidal")) ||
+            focusEl(document.querySelector(".rail-btn.active"));
+        }
+        return;
+      }
+      if (key === "ArrowUp" || kc === 38) {
+        e.preventDefault();
+        if (t.id !== "btnFlipSide") focusEl(els.btnFlipSide);
+        return;
+      }
+      if (key === "ArrowDown" || kc === 40) {
+        e.preventDefault();
+        if (t.id === "btnFlipSide") focusEl(document.getElementById("btnPlinthPower"));
+        else focusEl(document.getElementById("btnPlayPause"));
+        return;
+      }
+    }
+
+    // Sleeve panel right-arrow steps across .sleeve-actions buttons, then jumps to turntable START/STOP
+    if (t && t.closest && t.closest(".sleeve-panel") && (key === "ArrowRight" || kc === 39)) {
+      const actionWrap = t.closest(".sleeve-actions");
+      if (actionWrap) {
+        const btns = Array.from(actionWrap.querySelectorAll("button")).filter(isElVisible);
+        const idx = btns.indexOf(t);
+        if (idx >= 0 && idx < btns.length - 1) {
+          e.preventDefault();
+          focusEl(btns[idx + 1]);
+          return;
+        }
+      }
+      e.preventDefault();
+      focusEl(document.getElementById("btnPlinthPower")) || focusEl(els.btnFlipSide) || focusEl(els.pitchTrack);
+      return;
+    }
+
     // Bottom dock buttons: smooth D-pad Up escape & Left/Right rail integration
     const dockBtn = t && t.closest ? t.closest(".bottom-dock button") : null;
     if (dockBtn) {
@@ -2435,7 +3031,27 @@
     }
   }, true);
 
+  if (els.pitchTrack) {
+    els.pitchTrack.addEventListener("blur", () => els.pitchTrack.classList.remove("dpad-editing"));
+    els.pitchTrack.addEventListener("click", (e) => {
+      if (Date.now() - lastRangePointerMs > 400 && e.detail === 0) {
+        e.preventDefault();
+        const on = !els.pitchTrack.classList.contains("dpad-editing");
+        els.pitchTrack.classList.toggle("dpad-editing", on);
+        if (on) showDeckToast("Ajustando Pitch com ↑ / ↓ (OK ou Voltar para sair)");
+      }
+    });
+  }
+
   window.__onSpinDeckBack = function () {
+    if (els.cardActionSheet && !els.cardActionSheet.classList.contains("hidden")) {
+      closeActionSheet();
+      return "handled";
+    }
+    if (els.pitchTrack && els.pitchTrack.classList.contains("dpad-editing")) {
+      els.pitchTrack.classList.remove("dpad-editing");
+      return "handled";
+    }
     const editingRange = document.querySelector('input[type="range"].dpad-editing');
     if (editingRange) {
       editingRange.classList.remove("dpad-editing");
@@ -2449,6 +3065,11 @@
       }
       ae.blur();
       focusEl(document.querySelector(".rail-btn.active"));
+      return "handled";
+    }
+    if (document.getElementById("tab-tidal").classList.contains("active") && currentArtistPage) {
+      hideArtistHeader();
+      loadTidalTab(lastTidalNonArtistState || tidalTab || "albums");
       return "handled";
     }
     if (document.body.getAttribute("data-layout") === "pure") {

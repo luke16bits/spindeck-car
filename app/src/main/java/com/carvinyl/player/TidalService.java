@@ -210,6 +210,23 @@ public class TidalService {
         throw new IllegalStateException("Falha de autenticação TIDAL.");
     }
 
+    private void apiWrite(String method, String path, Map<String, String> form) throws Exception {
+        SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String country = sp.getString(KEY_COUNTRY, "US");
+        String query = "countryCode=" + URLEncoder.encode(country != null && !country.isEmpty() ? country : "US", "UTF-8");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String token = ensureAccessToken(attempt == 1);
+            try {
+                apiWriteRaw(method, path + "?" + query, token, form);
+                return;
+            } catch (HttpStatusException e) {
+                if (e.code == 401 && attempt == 0) continue;
+                throw e;
+            }
+        }
+        throw new IllegalStateException("Falha de autenticação TIDAL.");
+    }
+
     public JSONObject getFavorites() throws Exception {
         String uid = userId();
         Map<String, String> p = new LinkedHashMap<>();
@@ -273,6 +290,138 @@ public class TidalService {
         return out;
     }
 
+    public JSONObject getFavoriteArtists() throws Exception {
+        String uid = userId();
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("limit", "100");
+        p.put("offset", "0");
+        JSONObject res = apiGet("users/" + uid + "/favorites/artists", p);
+        JSONArray items = res.optJSONArray("items");
+        JSONArray outArtists = new JSONArray();
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject raw = items.optJSONObject(i);
+                if (raw == null) continue;
+                JSONObject art = raw.has("item") ? raw.optJSONObject("item") : raw;
+                if (art != null) outArtists.put(mapArtist(art));
+            }
+        }
+        JSONObject out = new JSONObject();
+        out.put("artists", outArtists);
+        return out;
+    }
+
+    public JSONObject getArtistPage(String artistId, String artistNameQuery) throws Exception {
+        String aid = artistId != null ? artistId.trim() : "";
+        if (aid.isEmpty() && artistNameQuery != null && !artistNameQuery.trim().isEmpty()) {
+            String firstArtist = artistNameQuery.split(",")[0].trim();
+            Map<String, String> sp = new LinkedHashMap<>();
+            sp.put("query", firstArtist);
+            sp.put("types", "ARTISTS");
+            sp.put("limit", "5");
+            JSONObject sres = apiGet("search", sp);
+            JSONObject aobj = sres.optJSONObject("artists");
+            JSONArray aitems = aobj != null ? aobj.optJSONArray("items") : null;
+            if (aitems != null && aitems.length() > 0 && aitems.optJSONObject(0) != null) {
+                aid = aitems.optJSONObject(0).optString("id");
+            }
+        }
+        if (aid.isEmpty()) throw new IllegalStateException("Artista não encontrado no TIDAL.");
+
+        JSONObject artistInfo = apiGet("artists/" + aid, null);
+        JSONObject artistMapped = mapArtist(artistInfo);
+
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("limit", "50");
+        p.put("offset", "0");
+        p.put("filter", "ALBUMS");
+        JSONObject albRes = apiGet("artists/" + aid + "/albums", p);
+        JSONArray outAlbums = new JSONArray();
+        JSONArray items = albRes.optJSONArray("items");
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject a = items.optJSONObject(i);
+                if (a != null) outAlbums.put(mapAlbum(a));
+            }
+        }
+        try {
+            Map<String, String> epParams = new LinkedHashMap<>();
+            epParams.put("limit", "25");
+            epParams.put("offset", "0");
+            epParams.put("filter", "EPSANDSINGLES");
+            JSONObject epRes = apiGet("artists/" + aid + "/albums", epParams);
+            JSONArray epItems = epRes.optJSONArray("items");
+            if (epItems != null) {
+                for (int i = 0; i < epItems.length(); i++) {
+                    JSONObject a = epItems.optJSONObject(i);
+                    if (a != null) outAlbums.put(mapAlbum(a));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        boolean isFav = false;
+        try {
+            String uid = userId();
+            Map<String, String> fp = new LinkedHashMap<>();
+            fp.put("limit", "100");
+            fp.put("offset", "0");
+            JSONObject favs = apiGet("users/" + uid + "/favorites/artists", fp);
+            JSONArray fitems = favs.optJSONArray("items");
+            if (fitems != null) {
+                for (int i = 0; i < fitems.length(); i++) {
+                    JSONObject raw = fitems.optJSONObject(i);
+                    JSONObject fa = raw != null && raw.has("item") ? raw.optJSONObject("item") : raw;
+                    if (fa != null && aid.equals(fa.optString("id"))) {
+                        isFav = true;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        JSONObject out = new JSONObject();
+        out.put("artist", artistMapped);
+        out.put("albums", outAlbums);
+        out.put("isFavorite", isFav);
+        return out;
+    }
+
+    public JSONObject setFavoriteArtist(String artistId, boolean add) throws Exception {
+        String uid = userId();
+        if (artistId == null || artistId.trim().isEmpty()) {
+            throw new IllegalStateException("ID do artista inválido.");
+        }
+        if (add) {
+            Map<String, String> form = new LinkedHashMap<>();
+            form.put("artistId", artistId.trim());
+            apiWrite("POST", "users/" + uid + "/favorites/artists", form);
+        } else {
+            apiWrite("DELETE", "users/" + uid + "/favorites/artists/" + artistId.trim(), null);
+        }
+        JSONObject out = new JSONObject();
+        out.put("isFavorite", add);
+        return out;
+    }
+
+    public JSONObject setFavoriteAlbum(String albumId, boolean add) throws Exception {
+        String uid = userId();
+        if (albumId == null || albumId.trim().isEmpty()) {
+            throw new IllegalStateException("ID do álbum inválido.");
+        }
+        if (add) {
+            Map<String, String> form = new LinkedHashMap<>();
+            form.put("albumId", albumId.trim());
+            apiWrite("POST", "users/" + uid + "/favorites/albums", form);
+        } else {
+            apiWrite("DELETE", "users/" + uid + "/favorites/albums/" + albumId.trim(), null);
+        }
+        JSONObject out = new JSONObject();
+        out.put("isFavorite", add);
+        return out;
+    }
+
     public JSONObject getCollectionTracks(String kind, String id) throws Exception {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("limit", "100");
@@ -287,7 +436,7 @@ public class TidalService {
     public JSONObject search(String query) throws Exception {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("query", query);
-        p.put("types", "TRACKS,ALBUMS,PLAYLISTS");
+        p.put("types", "TRACKS,ALBUMS,PLAYLISTS,ARTISTS");
         p.put("limit", "30");
         JSONObject res = apiGet("search", p);
         JSONObject out = new JSONObject();
@@ -304,6 +453,17 @@ public class TidalService {
             }
         }
         out.put("albums", outAlbums);
+
+        JSONObject artObj = res.optJSONObject("artists");
+        JSONArray artItems = artObj != null ? artObj.optJSONArray("items") : null;
+        JSONArray outArtists = new JSONArray();
+        if (artItems != null) {
+            for (int i = 0; i < artItems.length(); i++) {
+                JSONObject ar = artItems.optJSONObject(i);
+                if (ar != null) outArtists.put(mapArtist(ar));
+            }
+        }
+        out.put("artists", outArtists);
         return out;
     }
 
@@ -425,7 +585,9 @@ public class TidalService {
                 obj.put("tidalTrackId", id);
                 obj.put("title", t.optString("title"));
                 obj.put("artist", joinArtists(t));
+                obj.put("artistId", firstArtistId(t));
                 JSONObject alb = t.optJSONObject("album");
+                obj.put("albumId", alb != null ? alb.optString("id") : "");
                 obj.put("album", alb != null ? alb.optString("title") : "");
                 obj.put("artworkUrl", alb != null ? tidalImage(alb.optString("cover"), 640) : "");
                 obj.put("duration", t.optDouble("duration", 0));
@@ -443,11 +605,34 @@ public class TidalService {
             obj.put("kind", "album");
             obj.put("title", a.optString("title"));
             obj.put("artist", joinArtists(a));
+            obj.put("artistId", firstArtistId(a));
             obj.put("coverUrl", tidalImage(a.optString("cover"), 640));
             obj.put("trackCount", a.optInt("numberOfTracks", 0));
         } catch (Exception ignored) {
         }
         return obj;
+    }
+
+    private JSONObject mapArtist(JSONObject a) {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("id", a.optString("id"));
+            obj.put("kind", "artist");
+            obj.put("name", a.optString("name", "Artista"));
+            obj.put("pictureUrl", tidalImage(a.optString("picture"), 480));
+        } catch (Exception ignored) {
+        }
+        return obj;
+    }
+
+    private static String firstArtistId(JSONObject obj) {
+        JSONArray arr = obj.optJSONArray("artists");
+        if (arr != null && arr.length() > 0 && arr.optJSONObject(0) != null) {
+            String id = arr.optJSONObject(0).optString("id");
+            if (!id.isEmpty()) return id;
+        }
+        JSONObject single = obj.optJSONObject("artist");
+        return single != null ? single.optString("id", "") : "";
     }
 
     private static String joinArtists(JSONObject obj) {
@@ -476,6 +661,42 @@ public class TidalService {
         String uid = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_USER_ID, "");
         if (uid == null || uid.isEmpty()) throw new IllegalStateException("Faça login no TIDAL.");
         return uid;
+    }
+
+    private static void apiWriteRaw(String method, String pathWithQuery, String bearerToken, Map<String, String> form) throws Exception {
+        byte[] payload = new byte[0];
+        if (form != null && !form.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            boolean first = true;
+            for (Map.Entry<String, String> e : form.entrySet()) {
+                if (!first) sb.append('&');
+                first = false;
+                sb.append(URLEncoder.encode(e.getKey(), "UTF-8"))
+                        .append('=')
+                        .append(URLEncoder.encode(e.getValue(), "UTF-8"));
+            }
+            payload = sb.toString().getBytes(StandardCharsets.UTF_8);
+        }
+        HttpURLConnection conn = (HttpURLConnection) new URL(API_BASE + pathWithQuery).openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(25000);
+        conn.setRequestMethod(method);
+        conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+        conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("User-Agent", "TIDAL_ANDROID/1048 okhttp/4.12.0");
+        if ("POST".equals(method) || "PUT".equals(method)) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload);
+            }
+        }
+        int code = conn.getResponseCode();
+        String body = readStream(code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream());
+        if (code < 200 || code >= 300) {
+            String detail = extractTidalError(body);
+            throw new HttpStatusException(code, detail.isEmpty() ? ("TIDAL HTTP " + code) : ("TIDAL HTTP " + code + " - " + detail));
+        }
     }
 
     private static JSONObject apiGetRaw(String path, String bearerToken, Map<String, String> params) throws Exception {

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta id="viewportMeta" name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>SpinDeck Studio</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -92,14 +92,16 @@
               </div>
             </div>
 
-            <div class="status-line">
-              <span id="eqDots" class="eq-dots"><i></i><i></i><i></i><i></i></span>
-              <span id="sourceBadge" class="source-text">Pronto</span>
-            </div>
+            <div class="sleeve-meta-col">
+              <div class="status-line">
+                <span id="eqDots" class="eq-dots"><i></i><i></i><i></i><i></i></span>
+                <span id="sourceBadge" class="source-text">Pronto</span>
+              </div>
 
-            <h1 id="trackTitle" class="track-title">Nenhuma música tocando</h1>
-            <div id="trackArtist" class="track-artist">Conecte sua conta TIDAL ou escolha um álbum</div>
-            <div id="trackAlbum" class="track-album-sub"></div>
+              <h1 id="trackTitle" class="track-title">Nenhuma música tocando</h1>
+              <div id="trackArtist" class="track-artist" tabindex="0">Conecte sua conta TIDAL ou escolha um álbum</div>
+              <div id="trackAlbum" class="track-album-sub"></div>
+            </div>
           </div>
 
           <!-- Inline Lyrics Right Beside the Spinning Vinyl! -->
@@ -118,6 +120,8 @@
           <div class="sleeve-actions">
             <button id="btnQuickTidal" class="pill-action accent">TIDAL</button>
             <button id="btnQuickLibrary" class="pill-action">Estante (<span id="albumCountInline">0</span>)</button>
+            <button id="btnDeckSaveShelf" class="pill-action hidden" title="Salvar ou remover álbum na Estante">+ Estante</button>
+            <button id="btnDeckArtist" class="pill-action hidden" title="Ver álbuns do artista no TIDAL">Artista</button>
             <button id="btnSleeveFlip" class="pill-action hidden" title="Virar Lado A / B">Virar Lado</button>
           </div>
 
@@ -363,8 +367,8 @@
               </div>
 
               <!-- Interactive Pitch Fader (±10%, double tap resets to 0%) -->
-              <div class="pitch-fader" title="Arraste para alterar o Pitch (duplo toque zera)">
-                <div id="pitchTrack" class="pitch-track">
+              <div class="pitch-fader" title="Arraste ou aperte OK + ↑/↓ para alterar o Pitch">
+                <div id="pitchTrack" class="pitch-track" tabindex="0" role="slider" aria-label="Pitch">
                   <div class="pitch-ticks"></div>
                   <div id="pitchThumb" class="pitch-thumb" style="top: 52px;">
                     <span id="pitchLed" class="pitch-led quartz"></span>
@@ -386,7 +390,7 @@
         </section>
 
         <button id="btnPureToStudio" class="dock-pill pure-exit-dock" title="Voltar ao Estúdio HD">Estúdio</button>
-        <button id="btnExitFocus" class="exit-focus-btn hidden">Sair do Foco</button>
+        <button id="btnExitFocus" class="exit-focus-btn">Sair do Foco</button>
       </main>
 
       <!-- TAB: BUILT-IN TIDAL -->
@@ -409,12 +413,22 @@
               <button class="subtab-btn active" data-tidal-tab="favorites">Favoritas</button>
               <button class="subtab-btn" data-tidal-tab="albums">Álbuns</button>
               <button class="subtab-btn" data-tidal-tab="playlists">Playlists</button>
+              <button class="subtab-btn" data-tidal-tab="artists">Artistas</button>
             </div>
             <div class="tidal-search-wrap">
               <input id="tidalSearchInput" class="search-input" type="text" placeholder="Buscar no TIDAL..." />
               <button id="btnTidalSearchClear" class="search-clear-btn hidden" title="Limpar busca e voltar aos Álbuns">✕</button>
             </div>
             <button id="btnTidalSearch" class="action-btn primary">Buscar</button>
+          </div>
+          <div id="tidalArtistHeader" class="tidal-artist-header hidden">
+            <button id="btnTidalArtistBack" class="action-btn">← Voltar</button>
+            <img id="tidalArtistPic" class="tidal-artist-pic" src="" alt="" />
+            <div class="tidal-artist-meta">
+              <h3 id="tidalArtistName">Artista</h3>
+              <span id="tidalArtistSub">Álbuns no TIDAL</span>
+            </div>
+            <button id="btnTidalFavArtist" class="action-btn primary">☆ Favoritar Artista</button>
           </div>
           <div id="tidalStatus" class="library-status">Carregando...</div>
           <div id="tidalContentGrid" class="tidal-content grid"></div>
@@ -460,6 +474,10 @@
             <span id="libraryStatus" class="library-status">Nenhuma pasta selecionada ainda.</span>
           </div>
           <div class="shelf-sort-pills">
+            <button class="chip-btn active" data-shelf-filter="all">Todos</button>
+            <button class="chip-btn" data-shelf-filter="local">Locais</button>
+            <button class="chip-btn" data-shelf-filter="tidal">TIDAL</button>
+            <button class="chip-btn" data-shelf-filter="artists">Artistas</button>
             <button class="chip-btn active" data-sort="az">A–Z</button>
             <button class="chip-btn" data-sort="tracks">Mais faixas</button>
             <button id="btnNextAlbumShelf" class="chip-btn hidden">Próximo Disco ⏭</button>
@@ -585,7 +603,7 @@
             </label>
             <label class="toggle-row">
               <input id="chkAutoHide" type="checkbox" />
-              <span>Auto-ocultar barra inferior no modo Foco (Descanso de tela)</span>
+              <span>Auto-ocultar barra inferior no modo Foco (10s)</span>
             </label>
             <label class="toggle-row">
               <input id="chkAutoNextAlbum" type="checkbox" checked />
@@ -634,6 +652,7 @@
               <button class="chip-btn" data-set-ui-scale="normal">Padrão</button>
               <button class="chip-btn active" data-set-ui-scale="car">Carro (+30%)</button>
               <button class="chip-btn" data-set-ui-scale="xl">Extra (+50%)</button>
+              <button class="chip-btn" data-set-ui-scale="tv">TV HD (720p/4K)</button>
             </div>
           </div>
 
@@ -692,6 +711,14 @@
         <button id="btnDockLyrics" class="dock-pill">Letras</button>
         <button id="btnDockLayout" class="dock-pill">Centro HD</button>
       </footer>
+    </div>
+  </div>
+
+  <div id="cardActionSheet" class="action-sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="action-sheet-card">
+      <div id="actionSheetTitle" class="action-sheet-title">Opções</div>
+      <div id="actionSheetSub" class="action-sheet-sub"></div>
+      <div id="actionSheetButtons" class="action-sheet-buttons"></div>
     </div>
   </div>
 
