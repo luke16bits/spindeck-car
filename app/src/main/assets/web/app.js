@@ -25,7 +25,10 @@
     slipmatTextInput: document.getElementById("slipmatTextInput"),
     btnSlipmatCurve: document.getElementById("btnSlipmatCurve"),
     btnSlipmatSpin: document.getElementById("btnSlipmatSpin"),
+    btnPureLyrics: document.getElementById("btnPureLyrics"),
     btnPureToStudio: document.getElementById("btnPureToStudio"),
+    pureLyricsPanel: document.getElementById("pureLyricsPanel"),
+    pureLyricsBody: document.getElementById("pureLyricsBody"),
     turntableStage: document.querySelector(".turntable-stage"),
     lyricsFloatingDisc: document.getElementById("lyricsFloatingDisc"),
     lyricsRpmText: document.getElementById("lyricsRpmText"),
@@ -66,6 +69,11 @@
     counterFill: document.getElementById("counterFill"),
     errorBanner: document.getElementById("errorBanner"),
     lyricsBody: document.getElementById("lyricsBody"),
+    btnLyricsSyncMinus: document.getElementById("btnLyricsSyncMinus"),
+    btnLyricsSyncPlus: document.getElementById("btnLyricsSyncPlus"),
+    lyricsSyncVal: document.getElementById("lyricsSyncVal"),
+    lyricsSyncSlider: document.getElementById("lyricsSyncSlider"),
+    lyricsSyncSettingVal: document.getElementById("lyricsSyncSettingVal"),
     timeElapsed: document.getElementById("timeElapsed"),
     timeTotal: document.getElementById("timeTotal"),
     seekBar: document.getElementById("seekBar"),
@@ -132,6 +140,9 @@
 
   let isSeeking = false;
   let deckLyricsOpen = false;
+  let pureLyricsOpen = false;
+  let lyricsSyncOffset = Number(localStorage.getItem("spindeck_lyrics_offset") ?? 0);
+  if (!Number.isFinite(lyricsSyncOffset) || lyricsSyncOffset < -2.0 || lyricsSyncOffset > 2.0) lyricsSyncOffset = 0;
   let lastLyricsKey = "";
   let parsedLrc = [];
   let plainLyrics = "";
@@ -242,6 +253,44 @@
     setDeckLyrics(!deckLyricsOpen);
   });
   document.getElementById("btnCloseDeckLyrics").addEventListener("click", () => setDeckLyrics(false));
+
+  function setPureLyrics(open) {
+    pureLyricsOpen = Boolean(open);
+    document.body.classList.toggle("pure-lyrics", pureLyricsOpen);
+    if (els.pureLyricsPanel) els.pureLyricsPanel.classList.toggle("hidden", !pureLyricsOpen);
+    if (els.btnPureLyrics) els.btnPureLyrics.classList.toggle("active", pureLyricsOpen);
+    if (pureLyricsOpen) {
+      bumpDimTimer();
+      if (currentState) updateActiveLyricLine(Number(currentState.positionSec || 0));
+    }
+    requestAnimationFrame(fitStageLayout);
+  }
+  if (els.btnPureLyrics) {
+    els.btnPureLyrics.addEventListener("click", () => {
+      setPureLyrics(!pureLyricsOpen);
+    });
+  }
+
+  function setLyricsSyncOffset(val) {
+    const clamped = Math.max(-2.0, Math.min(2.0, Math.round(Number(val) * 10) / 10));
+    lyricsSyncOffset = Number.isFinite(clamped) ? clamped : 0;
+    localStorage.setItem("spindeck_lyrics_offset", String(lyricsSyncOffset));
+    const txt = (lyricsSyncOffset > 0 ? "+" : "") + lyricsSyncOffset.toFixed(1) + "s";
+    if (els.lyricsSyncVal) els.lyricsSyncVal.textContent = txt;
+    if (els.lyricsSyncSettingVal) els.lyricsSyncSettingVal.textContent = txt;
+    if (els.lyricsSyncSlider) els.lyricsSyncSlider.value = String(lyricsSyncOffset);
+    if (currentState) updateActiveLyricLine(Number(currentState.positionSec || 0));
+  }
+  setLyricsSyncOffset(lyricsSyncOffset);
+  if (els.btnLyricsSyncMinus) {
+    els.btnLyricsSyncMinus.addEventListener("click", () => setLyricsSyncOffset(lyricsSyncOffset - 0.5));
+  }
+  if (els.btnLyricsSyncPlus) {
+    els.btnLyricsSyncPlus.addEventListener("click", () => setLyricsSyncOffset(lyricsSyncOffset + 0.5));
+  }
+  if (els.lyricsSyncSlider) {
+    els.lyricsSyncSlider.addEventListener("input", () => setLyricsSyncOffset(els.lyricsSyncSlider.value));
+  }
 
   // Focus / Screensaver Mode
   function setFocusMode(on) {
@@ -389,7 +438,9 @@
     const vh = document.documentElement.clientHeight || window.innerHeight || 720;
 
     if (layout === "pure") {
-      const coreScale = Math.max(0.55, Math.min(1.85, (vw - 56) / 640, (vh - 48) / 484));
+      const availW = pureLyricsOpen ? vw * 0.62 : vw - 56;
+      const maxCap = pureLyricsOpen ? 1.38 : 1.85;
+      const coreScale = Math.max(0.50, Math.min(maxCap, availW / 640, (vh - 48) / 484));
       document.documentElement.style.setProperty("--plinth-scale", "1");
       document.documentElement.style.setProperty("--core-scale", coreScale.toFixed(3));
       return;
@@ -429,9 +480,12 @@
     if (layout === "pure") {
       openTab("player");
       bumpDimTimer();
-    } else if (!document.body.classList.contains("focus-mode")) {
-      document.body.classList.remove("controls-dimmed");
-      clearTimeout(dimTimer);
+    } else {
+      if (pureLyricsOpen) setPureLyrics(false);
+      if (!document.body.classList.contains("focus-mode")) {
+        document.body.classList.remove("controls-dimmed");
+        clearTimeout(dimTimer);
+      }
     }
     requestAnimationFrame(fitStageLayout);
   }
@@ -2431,7 +2485,7 @@
 
       maybeFetchLyrics(track.title, track.artist, track.album, dur);
       const lyrTab = document.getElementById("tab-lyrics");
-      if (deckLyricsOpen || (lyrTab && lyrTab.classList.contains("active"))) {
+      if (deckLyricsOpen || pureLyricsOpen || (lyrTab && lyrTab.classList.contains("active"))) {
         updateActiveLyricLine(pos);
       }
       if (trackChanged) {
@@ -2725,6 +2779,7 @@
     plainLyrics = "";
     els.lyricsBody.innerHTML = '<p class="lyrics-empty">Buscando letra...</p>';
     els.deckLyricsBody.innerHTML = '<p class="lyrics-empty">Buscando letra...</p>';
+    if (els.pureLyricsBody) els.pureLyricsBody.innerHTML = '<p class="lyrics-empty">Buscando letra...</p>';
 
     const exactUrl = "https://lrclib.net/api/get?track_name=" + encodeURIComponent(qTitle) +
       "&artist_name=" + encodeURIComponent(qArtist) +
@@ -2752,6 +2807,7 @@
           const msg = '<p class="lyrics-empty">Letra não encontrada para esta faixa.</p>';
           els.lyricsBody.innerHTML = msg;
           els.deckLyricsBody.innerHTML = msg;
+          if (els.pureLyricsBody) els.pureLyricsBody.innerHTML = msg;
         }
       })
       .catch(() => {
@@ -2759,6 +2815,7 @@
           const msg = '<p class="lyrics-empty">Sem conexão para buscar letras.</p>';
           els.lyricsBody.innerHTML = msg;
           els.deckLyricsBody.innerHTML = msg;
+          if (els.pureLyricsBody) els.pureLyricsBody.innerHTML = msg;
         }
       });
   }
@@ -2802,16 +2859,20 @@
   function renderLyrics() {
     renderLyricsInto(els.lyricsBody);
     renderLyricsInto(els.deckLyricsBody);
+    if (els.pureLyricsBody) renderLyricsInto(els.pureLyricsBody);
   }
 
   function updateActiveLyricLine(posSec) {
     if (parsedLrc.length === 0) return;
+    const baseOffset = currentState && currentState.activeKind === "tidal" ? 1.0 : 0.3;
+    const effPos = posSec + baseOffset + lyricsSyncOffset;
     let activeIdx = -1;
     for (let i = 0; i < parsedLrc.length; i++) {
-      if (parsedLrc[i].time <= posSec + 0.3) activeIdx = i;
+      if (parsedLrc[i].time <= effPos) activeIdx = i;
       else break;
     }
-    [els.lyricsBody, els.deckLyricsBody].forEach((container) => {
+    [els.lyricsBody, els.deckLyricsBody, els.pureLyricsBody].forEach((container) => {
+      if (!container) return;
       const nodes = container.querySelectorAll(".lyric-line");
       nodes.forEach((node, idx) => {
         const isAct = idx === activeIdx;
@@ -2877,8 +2938,9 @@
     const min = Number(el.min || 0);
     const max = Number(el.max || 100);
     const cur = Number(el.value || 0);
-    const step = el.id === "seekBar" ? Math.max(5, Math.round(max / 30)) : 5;
-    const next = Math.max(min, Math.min(max, cur + dir * step));
+    const step = el.id === "seekBar" ? Math.max(5, Math.round(max / 30)) : (el.id === "lyricsSyncSlider" ? 0.2 : 5);
+    const rawNext = cur + dir * step;
+    const next = Math.max(min, Math.min(max, el.id === "lyricsSyncSlider" ? Math.round(rawNext * 10) / 10 : rawNext));
     if (next !== cur) {
       el.value = String(next);
       el.dataset.dpadPrevVal = el.value;
@@ -2955,6 +3017,8 @@
         t.classList.remove("dpad-editing");
         if (t.closest(".bottom-dock")) {
           focusUpperFromDock();
+        } else if (t.id === "lyricsSyncSlider") {
+          focusEl(document.getElementById("btnScanDefault")) || focusEl(document.querySelector(".rail-btn.active"));
         } else {
           const mixers = [els.mixCrackle, els.mixRain, els.mixFire].filter(isElVisible);
           const idx = mixers.indexOf(t);
@@ -2967,7 +3031,7 @@
         e.preventDefault();
         e.stopPropagation();
         t.classList.remove("dpad-editing");
-        if (!t.closest(".bottom-dock")) {
+        if (!t.closest(".bottom-dock") && t.id !== "lyricsSyncSlider") {
           const mixers = [els.mixCrackle, els.mixRain, els.mixFire].filter(isElVisible);
           const idx = mixers.indexOf(t);
           if (idx >= 0 && idx < mixers.length - 1) focusEl(mixers[idx + 1]);

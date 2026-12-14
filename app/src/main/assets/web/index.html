@@ -392,7 +392,15 @@
           </div>
         </section>
 
-        <button id="btnPureToStudio" class="dock-pill pure-exit-dock" title="Voltar ao Estúdio HD">Estúdio</button>
+        <div id="pureLyricsPanel" class="pure-lyrics-panel hidden">
+          <div id="pureLyricsBody" class="pure-lyrics-body">
+            <p class="lyrics-empty">Toque uma música para acompanhar a letra.</p>
+          </div>
+        </div>
+        <div class="pure-dock">
+          <button id="btnPureLyrics" class="dock-pill pure-lyrics-btn" title="Mostrar ou ocultar letras na Vitrola Pura">Letras</button>
+          <button id="btnPureToStudio" class="dock-pill pure-exit-dock" title="Voltar ao Estúdio HD">Estúdio</button>
+        </div>
         <button id="btnExitFocus" class="exit-focus-btn">Sair do Foco</button>
       </main>
 
@@ -465,6 +473,11 @@
             <div id="lyricsTrackTitle" class="lyrics-track-title">Letras sincronizadas</div>
             <div id="lyricsTrackArtist" class="lyrics-track-artist">LRCLIB · Toque uma linha para avançar</div>
             <div id="lyricsAlbumSub" class="lyrics-album-sub"></div>
+            <div class="lyrics-sync-bar" title="Ajustar sincronia da letra">
+              <button id="btnLyricsSyncMinus" class="sync-step-btn" title="Atrasar letra (-0.5s)">−0.5s</button>
+              <span id="lyricsSyncVal" class="sync-val-pill">0.0s</span>
+              <button id="btnLyricsSyncPlus" class="sync-step-btn" title="Adiantar letra (+0.5s)">+0.5s</button>
+            </div>
           </div>
         </div>
       </section>
@@ -672,6 +685,16 @@
               <button class="chip-btn" data-set-perf="30">Turbo Eco</button>
             </div>
             <div id="perfStatusText" class="status-note">Modo atual: Automático</div>
+          </div>
+
+          <div class="setting-card">
+            <h3>Sincronia das Letras</h3>
+            <p>Compensa atrasos de streaming ou letras fora de tempo (−2.0s a +2.0s). No TIDAL já há +1.0s automático.</p>
+            <div class="mixer-row">
+              <span>Ajuste fino</span>
+              <input id="lyricsSyncSlider" type="range" min="-2.0" max="2.0" step="0.2" value="0" />
+              <span id="lyricsSyncSettingVal">0.0s</span>
+            </div>
           </div>
 
           <div class="setting-card">
