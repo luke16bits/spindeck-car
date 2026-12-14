@@ -358,11 +358,19 @@
   let prismLedOn = localStorage.getItem("spindeck_prism_led") !== "0";
   if (plinthEl) plinthEl.classList.toggle("rainbow-lit", prismLedOn);
   if (prismRainbowHit && plinthEl) {
-    prismRainbowHit.addEventListener("click", (e) => {
-      e.stopPropagation();
+    const togglePrismLed = (e) => {
+      if (e) e.stopPropagation();
       prismLedOn = !prismLedOn;
       localStorage.setItem("spindeck_prism_led", prismLedOn ? "1" : "0");
       plinthEl.classList.toggle("rainbow-lit", prismLedOn);
+      showDeckToast(prismLedOn ? "LED Arco-íris ligado" : "LED Arco-íris desligado");
+    };
+    prismRainbowHit.addEventListener("click", togglePrismLed);
+    prismRainbowHit.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        togglePrismLed(e);
+      }
     });
   }
   function fitStageLayout() {
@@ -1486,14 +1494,21 @@
     }
   }
 
+  let menuGuardUntil = 0;
+  function isMenuGuarded() {
+    return Date.now() < menuGuardUntil || (els.cardActionSheet && !els.cardActionSheet.classList.contains("hidden"));
+  }
+
   function closeActionSheet() {
     if (!els.cardActionSheet) return;
+    menuGuardUntil = Date.now() + 350;
     els.cardActionSheet.classList.add("hidden");
     els.actionSheetButtons.innerHTML = "";
   }
 
-  function openActionSheet(title, subtitle, actions) {
+  function openActionSheet(title, subtitle, actions, hideDefaultClose) {
     if (!els.cardActionSheet) return;
+    menuGuardUntil = Date.now() + 750;
     els.actionSheetTitle.textContent = title || "Opções";
     els.actionSheetSub.textContent = subtitle || "";
     els.actionSheetButtons.innerHTML = "";
@@ -1501,17 +1516,23 @@
       const btn = document.createElement("button");
       btn.className = "action-btn" + (act.primary ? " primary" : "");
       btn.textContent = act.label;
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         closeActionSheet();
         if (act.onClick) act.onClick();
       });
       els.actionSheetButtons.appendChild(btn);
     });
-    const cancelBtn = document.createElement("button");
-    cancelBtn.className = "action-btn";
-    cancelBtn.textContent = "Fechar";
-    cancelBtn.addEventListener("click", closeActionSheet);
-    els.actionSheetButtons.appendChild(cancelBtn);
+    if (!hideDefaultClose) {
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "action-btn";
+      cancelBtn.textContent = "Fechar";
+      cancelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeActionSheet();
+      });
+      els.actionSheetButtons.appendChild(cancelBtn);
+    }
     els.cardActionSheet.classList.remove("hidden");
     const first = els.actionSheetButtons.querySelector("button");
     if (first) first.focus();
@@ -1760,8 +1781,8 @@
         const openMenu = () => openActionSheet(alb.title, alb.artist, createAlbumCardActions(alb));
         const wasLong = attachCardMenuBehavior(card, openMenu);
         card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
-        card.addEventListener("click", () => { if (!wasLong()) openTidalCollection("album", alb.id, alb.title); });
-        card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) openTidalCollection("album", alb.id, alb.title); });
+        card.addEventListener("click", () => { if (!wasLong() && !isMenuGuarded()) openTidalCollection("album", alb.id, alb.title); });
+        card.addEventListener("keydown", (e) => { if (!e.repeat && !isMenuGuarded() && (e.key === "Enter" || e.key === " ")) openTidalCollection("album", alb.id, alb.title); });
         els.tidalContentGrid.appendChild(card);
       });
     }
@@ -1791,8 +1812,8 @@
       };
       const wasLong = attachCardMenuBehavior(card, openMenu);
       card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
-      card.addEventListener("click", () => { if (!wasLong()) playIt(); });
-      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) playIt(); });
+      card.addEventListener("click", () => { if (!wasLong() && !isMenuGuarded()) playIt(); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && !isMenuGuarded() && (e.key === "Enter" || e.key === " ")) playIt(); });
       els.tidalContentGrid.appendChild(card);
     });
   }
@@ -1813,8 +1834,8 @@
       const openMenu = () => openActionSheet(item.title, item.artist, createAlbumCardActions(item));
       const wasLong = attachCardMenuBehavior(card, openMenu);
       card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
-      card.addEventListener("click", () => { if (!wasLong()) openTidalCollection(item.kind || "album", item.id, item.title); });
-      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) openTidalCollection(item.kind || "album", item.id, item.title); });
+      card.addEventListener("click", () => { if (!wasLong() && !isMenuGuarded()) openTidalCollection(item.kind || "album", item.id, item.title); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && !isMenuGuarded() && (e.key === "Enter" || e.key === " ")) openTidalCollection(item.kind || "album", item.id, item.title); });
       els.tidalContentGrid.appendChild(card);
     });
   }
@@ -2639,8 +2660,8 @@
         openActionSheet(album.title || album.folderName, album.artist || "", acts);
       };
       const wasLong = attachCardMenuBehavior(card, openMenu);
-      card.addEventListener("click", () => { if (!wasLong()) playAlbum(); });
-      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) playAlbum(); });
+      card.addEventListener("click", () => { if (!wasLong() && !isMenuGuarded()) playAlbum(); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && !isMenuGuarded() && (e.key === "Enter" || e.key === " ")) playAlbum(); });
 
       els.albumGrid.appendChild(card);
     });
@@ -2974,14 +2995,15 @@
       }
     }
 
-    // Turntable hardware buttons (START/STOP, 33, 45, SIDE A/B) D-pad flow
-    const hwIds = ["btnFlipSide", "btnPlinthPower", "btnSpeed33", "btnSpeed45"];
+    // Turntable hardware buttons (START/STOP, 33, 45, SIDE A/B, Prism LED) D-pad flow
+    const hwIds = ["btnFlipSide", "btnPlinthPower", "btnSpeed33", "btnSpeed45", "prismRainbowHit"];
     if (t && hwIds.indexOf(t.id) >= 0) {
+      const hasPrismLed = document.body.getAttribute("data-chassis") === "prism" && prismRainbowHit && isElVisible(prismRainbowHit);
       if (key === "ArrowRight" || kc === 39) {
         e.preventDefault();
         if (t.id === "btnPlinthPower") focusEl(els.btnSpeed33);
         else if (t.id === "btnSpeed33") focusEl(els.btnSpeed45);
-        else if (t.id === "btnSpeed45" || t.id === "btnFlipSide") focusEl(els.pitchTrack);
+        else if (t.id === "btnSpeed45" || t.id === "btnFlipSide" || t.id === "prismRainbowHit") focusEl(els.pitchTrack);
         return;
       }
       if (key === "ArrowLeft" || kc === 37) {
@@ -2998,12 +3020,14 @@
       }
       if (key === "ArrowUp" || kc === 38) {
         e.preventDefault();
-        if (t.id !== "btnFlipSide") focusEl(els.btnFlipSide);
+        if (t.id === "prismRainbowHit") focusEl(els.btnFlipSide);
+        else if (t.id !== "btnFlipSide") focusEl(hasPrismLed ? prismRainbowHit : els.btnFlipSide);
         return;
       }
       if (key === "ArrowDown" || kc === 40) {
         e.preventDefault();
-        if (t.id === "btnFlipSide") focusEl(document.getElementById("btnPlinthPower"));
+        if (t.id === "btnFlipSide") focusEl(hasPrismLed ? prismRainbowHit : document.getElementById("btnPlinthPower"));
+        else if (t.id === "prismRainbowHit") focusEl(document.getElementById("btnPlinthPower"));
         else focusEl(document.getElementById("btnPlayPause"));
         return;
       }
@@ -3064,6 +3088,7 @@
     const ae = document.activeElement;
     const card = ae && ae.closest ? ae.closest(".album-card") : null;
     if (card && typeof card._openCardMenu === "function") {
+      menuGuardUntil = Date.now() + 750;
       card._openCardMenu();
       return "opened";
     }
@@ -3071,6 +3096,7 @@
       const btnArtist = els.btnDeckArtist && isElVisible(els.btnDeckArtist) ? els.btnDeckArtist : null;
       const btnSave = els.btnDeckSaveShelf && isElVisible(els.btnDeckSaveShelf) ? els.btnDeckSaveShelf : null;
       if (btnArtist || btnSave) {
+        menuGuardUntil = Date.now() + 750;
         const track = currentState && currentState.track ? currentState.track : null;
         const acts = [];
         if (btnArtist) acts.push({ label: `👤 Ver álbuns de ${track ? track.artist : "artista"}`, primary: true, onClick: triggerCurrentArtistView });
@@ -3084,6 +3110,14 @@
     }
     return "ignored";
   };
+
+  function showExitPrompt() {
+    openActionSheet("Sair do SpinDeck?", "Escolha como deseja continuar", [
+      { label: "Cancelar", primary: true, onClick: () => {} },
+      { label: "🎵 Continuar reproduzindo em background", onClick: () => { if (bridge && bridge.moveToBackground) bridge.moveToBackground(); } },
+      { label: "✕ Fechar aplicativo", onClick: () => { if (bridge && bridge.closeApp) bridge.closeApp(); } }
+    ], true);
+  }
 
   window.__onSpinDeckBack = function () {
     if (els.cardActionSheet && !els.cardActionSheet.classList.contains("hidden")) {
@@ -3130,7 +3164,8 @@
       openTab("player");
       return "handled";
     }
-    return "exit";
+    showExitPrompt();
+    return "handled";
   };
 
   window.__onSpinDeckState = applyState;

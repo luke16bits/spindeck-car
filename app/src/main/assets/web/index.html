@@ -177,21 +177,26 @@
                     <stop offset="100%" stop-color="#050608"/>
                   </linearGradient>
                   <linearGradient id="rainbowBeam" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#ff2a2a"/>
-                    <stop offset="20%" stop-color="#ff8c1a"/>
-                    <stop offset="40%" stop-color="#ffe600"/>
-                    <stop offset="60%" stop-color="#22d655"/>
-                    <stop offset="80%" stop-color="#1e90ff"/>
-                    <stop offset="100%" stop-color="#9b30ff"/>
+                    <stop offset="0%" stop-color="#ff2e2e"/>
+                    <stop offset="20%" stop-color="#ff941a"/>
+                    <stop offset="40%" stop-color="#ffea17"/>
+                    <stop offset="60%" stop-color="#24dc5a"/>
+                    <stop offset="80%" stop-color="#1f96ff"/>
+                    <stop offset="100%" stop-color="#a238ff"/>
                   </linearGradient>
                 </defs>
-                <!-- Reversed Rainbow entering LEFT side into triangle -> right! Clickable LED toggle -->
-                <g id="prismRainbowHit" class="prism-rainbow-btn" style="cursor:pointer;pointer-events:auto;">
-                  <polygon points="10,206 196,214 196,272 10,290" fill="url(#rainbowBeam)" opacity="0.88" class="rainbow-glow-shape"/>
-                  <line x1="365" y1="234" x2="608" y2="210" stroke="rgba(235,245,255,0.85)" stroke-width="4" class="white-beam-line"/>
+                <!-- Reversed Rainbow entering LEFT side into triangle -> right! Clickable/D-pad LED toggle -->
+                <g id="prismRainbowHit" class="prism-rainbow-btn" tabindex="0" role="button" aria-label="LED Arco-íris" style="cursor:pointer;pointer-events:auto;">
+                  <!-- Crisp black acrylic prism housing & bright straight cut rainbow bands (no CSS filter box!) -->
+                  <polygon points="10,204 200,212 200,274 10,292" fill="#0d0f14" stroke="rgba(255,255,255,0.22)" stroke-width="1.6"/>
+                  <polygon points="14,208 196,215 196,271 14,288" fill="url(#rainbowBeam)" opacity="0.92" class="rainbow-glow-shape"/>
+                  <polygon points="14,208 196,215 196,227 14,224" fill="rgba(255,255,255,0.16)" pointer-events="none"/>
+                  <polygon points="10,204 200,212 200,274 10,292" fill="none" stroke="#e08335" stroke-width="3" class="rainbow-focus-ring" opacity="0"/>
+                  <line x1="365" y1="234" x2="608" y2="210" stroke="rgba(235,245,255,0.88)" stroke-width="4" class="white-beam-line"/>
                 </g>
-                <!-- Glossy Black Acrylic Triangle Body with Cyan Neon Edge -->
+                <!-- Glossy Black Acrylic Triangle Body with crisp vector Cyan Neon Edge -->
                 <polygon points="132,34 612,248 118,456" fill="#040507" transform="translate(0,10)" opacity="0.72"/>
+                <polygon points="132,34 612,248 118,456" fill="none" stroke="#5eead4" stroke-width="9" stroke-linejoin="round" opacity="0.22" class="prism-neon-halo"/>
                 <polygon points="132,34 612,248 118,456" fill="url(#prismBody)" stroke="#5eead4" stroke-width="2.5" stroke-linejoin="round" class="prism-edge-neon"/>
                 <!-- Subtle center acrylic prism silhouette -->
                 <polygon points="279,192 318,266 240,266" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.28)" stroke-width="1.2"/>
@@ -644,7 +649,7 @@
 
           <div class="setting-card">
             <h3>Tamanho dos Botões & Menu</h3>
-            <p>Ajuste a barra e os controles. Em <strong>Big Screen</strong>, mostra a capa quadrada no Deck; nos demais modos (incluindo <strong>TV HD</strong>) libera espaço para a lista de músicas.</p>
+            <p>Ajuste a barra e os controles. Em <strong>Big Screen</strong> e <strong>TV HD</strong>, mostra a capa ao lado do título; nos demais modos libera mais altura para a lista.</p>
             <div class="scale-btn-row">
               <button class="chip-btn" data-set-ui-scale="compact">Big Screen</button>
               <button class="chip-btn" data-set-ui-scale="normal">Padrão</button>

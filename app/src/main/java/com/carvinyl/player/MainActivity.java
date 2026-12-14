@@ -214,10 +214,11 @@ public class MainActivity extends Activity {
                     dpadLongPressFired = false;
                     if (dpadLongPressRunnable != null) mainHandler.removeCallbacks(dpadLongPressRunnable);
                     dpadLongPressRunnable = () -> {
+                        dpadLongPressFired = true;
                         if (pageLoaded && webView != null) {
                             webView.evaluateJavascript("window.__onSpinDeckMenuKey && window.__onSpinDeckMenuKey();", val -> {
-                                if (val != null && val.contains("opened")) {
-                                    dpadLongPressFired = true;
+                                if (val == null || !val.contains("opened")) {
+                                    dpadLongPressFired = false;
                                 }
                             });
                         }
@@ -546,6 +547,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setAmbientMix(int cracklePct, int rainPct, int firePct, boolean previewCrackle, boolean keepExternal) {
             AmbientAudioEngine.setMixer(MainActivity.this, cracklePct, rainPct, firePct, previewCrackle, keepExternal);
+        }
+
+        @JavascriptInterface
+        public void moveToBackground() {
+            runOnUiThread(() -> {
+                LocalPlaybackService.flushResumeState();
+                moveTaskToBack(true);
+            });
+        }
+
+        @JavascriptInterface
+        public void closeApp() {
+            runOnUiThread(() -> {
+                LocalPlaybackService.flushResumeState();
+                stopService(new Intent(MainActivity.this, LocalPlaybackService.class));
+                AmbientAudioEngine.releaseAll();
+                finishAndRemoveTask();
+            });
         }
 
         @JavascriptInterface
