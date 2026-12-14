@@ -179,8 +179,12 @@
   let rainDrops = [];
   let canvasRaf = null;
   let adaptivePalette = ["#2b8058", "#0b2e1e", "#e5a352"];
-  const ARM_MIN_DEG = 12;
-  const ARM_MAX_DEG = 37;
+  let currentVinylInch = 12;
+  function getArmAngles() {
+    if (currentVinylInch === 7) return { min: 27.0, max: 37.5 };
+    if (currentVinylInch === 10) return { min: 18.0, max: 36.0 };
+    return { min: 12.0, max: 37.0 };
+  }
   let currentSideBounds = [0, 1];
   let lastBoundSig = "0,1";
   let lastPlayedMeta = { albumId: "", side: "A" };
@@ -219,7 +223,8 @@
   document.querySelectorAll(".rail-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => openTab(btn.dataset.tab));
   });
-  document.getElementById("btnQuickLibrary").addEventListener("click", () => openTab("library"));
+  const btnQuickLibrary = document.getElementById("btnQuickLibrary");
+  if (btnQuickLibrary) btnQuickLibrary.addEventListener("click", () => openTab("library"));
   document.getElementById("btnQuickTidal").addEventListener("click", () => openTab("tidal"));
   document.getElementById("btnSettingsTidal").addEventListener("click", () => openTab("tidal"));
 
@@ -1518,6 +1523,7 @@
   }
 
   function attachCardMenuBehavior(card, openMenuFn) {
+    card._openCardMenu = openMenuFn;
     let lpTimer = null;
     let firedLong = false;
     card.addEventListener("pointerdown", (e) => {
@@ -1729,7 +1735,8 @@
     const artistCount = Array.isArray(extraArtists) ? extraArtists.length : 0;
     els.tidalStatus.textContent = `${label} · ${tracks.length} faixas`
       + (albumCount > 0 ? ` · ${albumCount} álbuns` : "")
-      + (artistCount > 0 ? ` · ${artistCount} artistas` : "");
+      + (artistCount > 0 ? ` · ${artistCount} artistas` : "")
+      + " · Segure OK ou aperte ☰ para opções";
 
     if (Array.isArray(extraArtists) && extraArtists.length > 0) {
       extraArtists.slice(0, 4).forEach((art) => {
@@ -1754,7 +1761,7 @@
         const wasLong = attachCardMenuBehavior(card, openMenu);
         card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
         card.addEventListener("click", () => { if (!wasLong()) openTidalCollection("album", alb.id, alb.title); });
-        card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection("album", alb.id, alb.title); });
+        card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) openTidalCollection("album", alb.id, alb.title); });
         els.tidalContentGrid.appendChild(card);
       });
     }
@@ -1785,7 +1792,7 @@
       const wasLong = attachCardMenuBehavior(card, openMenu);
       card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
       card.addEventListener("click", () => { if (!wasLong()) playIt(); });
-      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playIt(); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) playIt(); });
       els.tidalContentGrid.appendChild(card);
     });
   }
@@ -1794,7 +1801,7 @@
     if (!keepArtistHeader) hideArtistHeader();
     els.tidalContentGrid.classList.add("grid");
     els.tidalContentGrid.innerHTML = "";
-    els.tidalStatus.textContent = `${label} · ${items.length} itens`;
+    els.tidalStatus.textContent = `${label} · ${items.length} itens · Segure OK ou aperte ☰ para opções`;
     items.forEach((item) => {
       const card = document.createElement("div");
       card.className = "album-card";
@@ -1807,7 +1814,7 @@
       const wasLong = attachCardMenuBehavior(card, openMenu);
       card.querySelector(".card-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openMenu(); });
       card.addEventListener("click", () => { if (!wasLong()) openTidalCollection(item.kind || "album", item.id, item.title); });
-      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openTidalCollection(item.kind || "album", item.id, item.title); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) openTidalCollection(item.kind || "album", item.id, item.title); });
       els.tidalContentGrid.appendChild(card);
     });
   }
@@ -1993,8 +2000,9 @@
 
       if (els.needleHud) els.needleHud.classList.remove("cancel");
 
+      const { min: armMin, max: armMax } = getArmAngles();
       const ptrAngle = Math.atan2(vy, vx) * (180 / Math.PI);
-      const rotDeg = Math.max(-10, Math.min(ARM_MAX_DEG + 1, ptrAngle - 99.83));
+      const rotDeg = Math.max(-10, Math.min(armMax + 1, ptrAngle - 99.83));
       els.tonearm.style.transform = "rotate(" + rotDeg.toFixed(2) + "deg)";
 
       const track = currentState && currentState.track ? currentState.track : null;
@@ -2008,7 +2016,7 @@
         return;
       }
 
-      const scrubFrac = Math.max(0, Math.min(0.996, (rotDeg - ARM_MIN_DEG) / (ARM_MAX_DEG - ARM_MIN_DEG)));
+      const scrubFrac = Math.max(0, Math.min(0.996, (rotDeg - armMin) / (armMax - armMin)));
       if (tracks.length > 0 && currentState && currentState.activeKind === "local") {
         const meta = getSideMeta(tracks, track.trackIndex || 0);
         const bounds = getSideBounds(tracks, meta);
@@ -2385,9 +2393,18 @@
       els.lyricsFloatingDisc.classList.toggle("paused", !armActive);
     }
 
+    if (track && state.activeKind !== "none") {
+      const vinylCount = (Array.isArray(track.tracks) && track.tracks.length > 0) ? track.tracks.length : 1;
+      currentVinylInch = vinylCount <= 2 ? 7 : (vinylCount <= 6 ? 10 : 12);
+    } else {
+      currentVinylInch = 12;
+    }
+    document.body.setAttribute("data-vinyl-size", String(currentVinylInch));
+
     if (!needleDragging) {
       if (armActive) {
-        const armDeg = ARM_MIN_DEG + sideFracForArm * (ARM_MAX_DEG - ARM_MIN_DEG);
+        const { min: armMin, max: armMax } = getArmAngles();
+        const armDeg = armMin + sideFracForArm * (armMax - armMin);
         els.tonearm.classList.add("engaged");
         els.tonearm.classList.remove("resting");
         els.tonearm.style.transform = "rotate(" + armDeg.toFixed(2) + "deg)";
@@ -2441,7 +2458,7 @@
   function updateLibrarySummary() {
     const localAlbums = Array.isArray(currentLibrary.albums) ? currentLibrary.albums : [];
     const totalCount = localAlbums.length + tidalShelfAlbums.length;
-    els.albumCountInline.textContent = String(totalCount);
+    if (els.albumCountInline) els.albumCountInline.textContent = String(totalCount);
     if (els.btnNextAlbumShelf) {
       els.btnNextAlbumShelf.classList.toggle("hidden", localAlbums.length < 2);
     }
@@ -2623,7 +2640,7 @@
       };
       const wasLong = attachCardMenuBehavior(card, openMenu);
       card.addEventListener("click", () => { if (!wasLong()) playAlbum(); });
-      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") playAlbum(); });
+      card.addEventListener("keydown", (e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) playAlbum(); });
 
       els.albumGrid.appendChild(card);
     });
@@ -3042,6 +3059,31 @@
       }
     });
   }
+
+  window.__onSpinDeckMenuKey = function () {
+    const ae = document.activeElement;
+    const card = ae && ae.closest ? ae.closest(".album-card") : null;
+    if (card && typeof card._openCardMenu === "function") {
+      card._openCardMenu();
+      return "opened";
+    }
+    if (document.getElementById("tab-player").classList.contains("active")) {
+      const btnArtist = els.btnDeckArtist && isElVisible(els.btnDeckArtist) ? els.btnDeckArtist : null;
+      const btnSave = els.btnDeckSaveShelf && isElVisible(els.btnDeckSaveShelf) ? els.btnDeckSaveShelf : null;
+      if (btnArtist || btnSave) {
+        const track = currentState && currentState.track ? currentState.track : null;
+        const acts = [];
+        if (btnArtist) acts.push({ label: `👤 Ver álbuns de ${track ? track.artist : "artista"}`, primary: true, onClick: triggerCurrentArtistView });
+        if (btnSave) {
+          const albObj = buildTrackTidalAlbumObj(track);
+          if (albObj) acts.push({ label: isInTidalShelf(albObj.id) ? "★ Remover da Estante" : "+ Salvar álbum na Estante", onClick: () => toggleTidalShelfAlbum(albObj) });
+        }
+        openActionSheet(track ? (track.album || track.title) : "Opções", track ? track.artist : "", acts);
+        return "opened";
+      }
+    }
+    return "ignored";
+  };
 
   window.__onSpinDeckBack = function () {
     if (els.cardActionSheet && !els.cardActionSheet.classList.contains("hidden")) {

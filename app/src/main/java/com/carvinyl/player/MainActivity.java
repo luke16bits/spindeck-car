@@ -12,6 +12,8 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.view.KeyEvent;
 import android.view.View;
@@ -38,6 +40,9 @@ public class MainActivity extends Activity {
     private TidalService tidalService;
     private AudioManager audioManager;
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable dpadLongPressRunnable = null;
+    private boolean dpadLongPressFired = false;
     private boolean pageLoaded = false;
     private boolean pendingPickTree = false;
 
@@ -187,8 +192,9 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            int code = event.getKeyCode();
+        int code = event.getKeyCode();
+        int action = event.getAction();
+        if (action == KeyEvent.ACTION_DOWN) {
             if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY || code == KeyEvent.KEYCODE_MEDIA_PAUSE) {
                 new Bridge().playPause();
                 return true;
@@ -198,6 +204,39 @@ public class MainActivity extends Activity {
             } else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
                 new Bridge().prev();
                 return true;
+            } else if (code == KeyEvent.KEYCODE_MENU) {
+                if (event.getRepeatCount() == 0 && pageLoaded && webView != null) {
+                    webView.evaluateJavascript("window.__onSpinDeckMenuKey && window.__onSpinDeckMenuKey();", null);
+                }
+                return true;
+            } else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                if (event.getRepeatCount() == 0) {
+                    dpadLongPressFired = false;
+                    if (dpadLongPressRunnable != null) mainHandler.removeCallbacks(dpadLongPressRunnable);
+                    dpadLongPressRunnable = () -> {
+                        if (pageLoaded && webView != null) {
+                            webView.evaluateJavascript("window.__onSpinDeckMenuKey && window.__onSpinDeckMenuKey();", val -> {
+                                if (val != null && val.contains("opened")) {
+                                    dpadLongPressFired = true;
+                                }
+                            });
+                        }
+                    };
+                    mainHandler.postDelayed(dpadLongPressRunnable, 480L);
+                }
+                if (dpadLongPressFired) return true;
+            }
+        } else if (action == KeyEvent.ACTION_UP) {
+            if (code == KeyEvent.KEYCODE_MENU) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                if (dpadLongPressRunnable != null) {
+                    mainHandler.removeCallbacks(dpadLongPressRunnable);
+                    dpadLongPressRunnable = null;
+                }
+                if (dpadLongPressFired) {
+                    dpadLongPressFired = false;
+                    return true;
+                }
             }
         }
         return super.dispatchKeyEvent(event);

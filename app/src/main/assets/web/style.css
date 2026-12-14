@@ -310,7 +310,7 @@ body[data-ui-scale="xl"] {
 }
 
 body:not([data-ui-scale="compact"]) .sleeve-wrapper {
-  display: none;
+  display: none !important;
 }
 
 body[data-ui-scale="compact"] .sleeve-top-block {
@@ -1092,6 +1092,7 @@ body[data-chassis="nakay"] .pitch-label {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: width 0.35s ease, height 0.35s ease;
 }
 
 .platter-flip-wrap.flipping {
@@ -1186,7 +1187,9 @@ body[data-chassis="nakay"] .pitch-label {
   will-change: transform;
 }
 body[data-vinyl^="clear"] .slipmat-layer,
-body[data-vinyl="coke-clear"] .slipmat-layer {
+body[data-vinyl="coke-clear"] .slipmat-layer,
+body[data-vinyl-size="10"] .slipmat-layer,
+body[data-vinyl-size="7"] .slipmat-layer {
   display: flex;
 }
 .slipmat-layer[data-slipmat="cream"] {
@@ -1270,6 +1273,27 @@ body[data-vinyl="coke-clear"] .slipmat-layer {
   justify-content: center;
   will-change: transform;
   backface-visibility: hidden;
+  transition: width 0.35s ease, height 0.35s ease;
+}
+
+/* Real 10" LP (<= 6 tracks) and 7" Single/EP (<= 2 tracks, ~33% platter area) */
+body[data-vinyl-size="10"] .platter-flip-wrap,
+body[data-vinyl-size="10"] .vinyl-disc {
+  width: 325px;
+  height: 325px;
+}
+body[data-vinyl-size="10"] .vinyl-label {
+  width: 96px;
+  height: 96px;
+}
+body[data-vinyl-size="7"] .platter-flip-wrap,
+body[data-vinyl-size="7"] .vinyl-disc {
+  width: 226px;
+  height: 226px;
+}
+body[data-vinyl-size="7"] .vinyl-label {
+  width: 82px;
+  height: 82px;
 }
 
 .vinyl-canvas {
