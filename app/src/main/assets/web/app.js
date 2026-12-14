@@ -92,6 +92,7 @@
     valFire: document.getElementById("valFire"),
     chkAutoHide: document.getElementById("chkAutoHide"),
     chkAutoNextAlbum: document.getElementById("chkAutoNextAlbum"),
+    chkRandomVinylOnDisc: document.getElementById("chkRandomVinylOnDisc"),
     chkAmbientExternal: document.getElementById("chkAmbientExternal"),
     tidalLoginBox: document.getElementById("tidalLoginBox"),
     tidalBrowseBox: document.getElementById("tidalBrowseBox"),
@@ -144,6 +145,7 @@
 
   let autoHide = localStorage.getItem("spindeck_autohide") !== "0";
   let autoNextAlbum = localStorage.getItem("spindeck_autonext") !== "0";
+  let randomVinylOnDisc = localStorage.getItem("spindeck_random_vinyl") === "1";
   let ambientOnExternal = localStorage.getItem("spindeck_amb_ext") === "1";
   let librarySort = localStorage.getItem("spindeck_shelf_sort") || "az";
   let slipmatCurved = localStorage.getItem("spindeck_slipmat_curve") !== "flat";
@@ -181,13 +183,13 @@
   let adaptivePalette = ["#2b8058", "#0b2e1e", "#e5a352"];
   let currentVinylInch = 12;
   function getArmAngles() {
-    if (currentVinylInch === 7) return { min: 27.0, max: 37.5 };
-    if (currentVinylInch === 10) return { min: 18.0, max: 36.0 };
+    if (currentVinylInch === 7) return { min: 33.5, max: 46.5 };
+    if (currentVinylInch === 10) return { min: 19.5, max: 40.0 };
     return { min: 12.0, max: 37.0 };
   }
   let currentSideBounds = [0, 1];
   let lastBoundSig = "0,1";
-  let lastPlayedMeta = { albumId: "", side: "A" };
+  let lastPlayedMeta = { albumId: "", discNumber: 1, side: "A" };
   let isFlippingNow = false;
   let needleDragging = false;
   let pendingNeedleTarget = null;
@@ -290,6 +292,14 @@
       autoNextAlbum = els.chkAutoNextAlbum.checked;
       localStorage.setItem("spindeck_autonext", autoNextAlbum ? "1" : "0");
       if (bridge && bridge.setAutoAdvanceAlbum) bridge.setAutoAdvanceAlbum(autoNextAlbum);
+    });
+  }
+
+  if (els.chkRandomVinylOnDisc) {
+    els.chkRandomVinylOnDisc.checked = randomVinylOnDisc;
+    els.chkRandomVinylOnDisc.addEventListener("change", () => {
+      randomVinylOnDisc = els.chkRandomVinylOnDisc.checked;
+      localStorage.setItem("spindeck_random_vinyl", randomVinylOnDisc ? "1" : "0");
     });
   }
 
@@ -792,6 +802,15 @@
     syncSpinPlayback();
   }
 
+  function pickRandomVinylColor() {
+    const all = Array.from(document.querySelectorAll("[data-set-vinyl]")).map((b) => b.dataset.setVinyl).filter(Boolean);
+    if (all.length < 2) return;
+    const cur = document.body.getAttribute("data-vinyl") || "";
+    const pool = all.filter((v) => v !== cur);
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    if (next) setVinyl(next);
+  }
+
   function setSlipmat(mat) {
     localStorage.setItem("spindeck_slipmat", mat);
     if (els.slipmatLayer) els.slipmatLayer.setAttribute("data-slipmat", mat);
@@ -961,8 +980,9 @@
     const playerTab = document.getElementById("tab-player");
     const playerVisible = !playerTab || playerTab.classList.contains("active");
 
+    const slipmatVisible = isTransparentVinyl() || currentVinylInch < 12;
     setAnimState("disc", els.vinylDisc, shouldSpin && playerVisible, baseRate);
-    setAnimState("slipmat", els.slipmatLayer, shouldSpin && playerVisible && slipmatSpin && isTransparentVinyl(), baseRate);
+    setAnimState("slipmat", els.slipmatLayer, shouldSpin && playerVisible && slipmatSpin && slipmatVisible, baseRate);
     setAnimState("pulley", els.motorPulleyHead, shouldSpin && playerVisible && document.body.getAttribute("data-chassis") === "belt", baseRate * 3.8);
     setAnimState("lyrics", els.lyricsFloatingDisc, shouldSpin && lyricsVisible, baseRate);
   }
@@ -1902,21 +1922,38 @@
     }, 2600);
   }
 
+  const MAX_TRACKS_PER_SIDE = 10;
+  const MAX_TRACKS_PER_DISC = MAX_TRACKS_PER_SIDE * 2;
+
   function getSideMeta(tracks, trackIndex) {
     const total = Array.isArray(tracks) ? tracks.length : 0;
     if (total <= 1) {
-      return { side: "A", sideStart: 0, sideCount: total, sideIndex: 0, split: total, canFlip: false };
+      return {
+        side: "A", sideStart: 0, sideCount: total, sideIndex: 0,
+        split: total, discStart: 0, discCount: total, discNumber: 1, totalDiscs: 1,
+        targetFlipIndex: 0, canFlip: false
+      };
     }
-    const split = Math.ceil(total / 2);
     const idx = Math.max(0, Math.min(total - 1, trackIndex || 0));
-    const isB = idx >= split;
+    const totalDiscs = Math.max(1, Math.ceil(total / MAX_TRACKS_PER_DISC));
+    const discIndex = Math.floor(idx / MAX_TRACKS_PER_DISC);
+    const discStart = discIndex * MAX_TRACKS_PER_DISC;
+    const discCount = Math.min(MAX_TRACKS_PER_DISC, total - discStart);
+    const localIdx = idx - discStart;
+    const split = discCount <= 1 ? discCount : Math.ceil(discCount / 2);
+    const isB = discCount >= 2 && localIdx >= split;
     return {
       side: isB ? "B" : "A",
-      sideStart: isB ? split : 0,
-      sideCount: isB ? total - split : split,
-      sideIndex: isB ? idx - split : idx,
+      sideStart: isB ? (discStart + split) : discStart,
+      sideCount: isB ? (discCount - split) : split,
+      sideIndex: isB ? (localIdx - split) : localIdx,
       split,
-      canFlip: true
+      discStart,
+      discCount,
+      discNumber: discIndex + 1,
+      totalDiscs,
+      targetFlipIndex: isB ? discStart : (discStart + split),
+      canFlip: discCount >= 2
     };
   }
 
@@ -1970,11 +2007,12 @@
     const track = currentState && currentState.track ? currentState.track : null;
     if (!track || !Array.isArray(track.tracks) || track.tracks.length < 2) return;
     const meta = getSideMeta(track.tracks, track.trackIndex || 0);
+    if (!meta.canFlip) return;
     const targetSide = meta.side === "A" ? "B" : "A";
-    const targetIdx = targetSide === "B" ? meta.split : 0;
+    const targetIdx = meta.targetFlipIndex;
     const nextMeta = getSideMeta(track.tracks, targetIdx);
     const nextBounds = getSideBounds(track.tracks, nextMeta);
-    lastPlayedMeta = { albumId: track.albumId || "", side: targetSide };
+    lastPlayedMeta = { albumId: track.albumId || track.album || "", discNumber: nextMeta.discNumber, side: targetSide };
     animateFlipVisual(targetSide, nextBounds);
     setTimeout(() => {
       if (!bridge) return;
@@ -2276,6 +2314,7 @@
     }
 
     let sideFracForArm = 0;
+    let activeMeta = null;
 
     if (track && state.activeKind !== "none") {
       const trackSig = `${state.activeKind}|${track.albumId || ""}|${track.trackIndex ?? 0}|${track.title || ""}|${track.artist || ""}|${track.sourceName || ""}|${(isPlaying || isLoading) ? 1 : 0}`;
@@ -2315,18 +2354,26 @@
       const hasMulti = state.activeKind === "local" && Array.isArray(track.tracks) && track.tracks.length > 0;
       if (hasMulti) {
         const meta = getSideMeta(track.tracks, track.trackIndex || 0);
+        activeMeta = meta;
         const bounds = getSideBounds(track.tracks, meta);
         const bSig = bounds.map((x) => x.toFixed(3)).join(",");
         const albId = track.albumId || track.album || "";
 
-        if (lastPlayedMeta.albumId && lastPlayedMeta.albumId === albId && lastPlayedMeta.side !== meta.side && !isFlippingNow) {
-          lastPlayedMeta = { albumId: albId, side: meta.side };
+        if (lastPlayedMeta.albumId && lastPlayedMeta.albumId === albId && lastPlayedMeta.discNumber === meta.discNumber && lastPlayedMeta.side !== meta.side && !isFlippingNow) {
+          lastPlayedMeta = { albumId: albId, discNumber: meta.discNumber, side: meta.side };
           animateFlipVisual(meta.side, bounds);
         } else {
-          if (lastPlayedMeta.albumId && lastPlayedMeta.albumId !== albId && track.album) {
-            showDeckToast("Disco no prato: " + track.album);
+          const changedAlbum = !!(lastPlayedMeta.albumId && lastPlayedMeta.albumId !== albId);
+          const changedDisc = !!(lastPlayedMeta.albumId === albId && lastPlayedMeta.discNumber && lastPlayedMeta.discNumber !== meta.discNumber);
+          if (changedAlbum || changedDisc) {
+            if (randomVinylOnDisc) pickRandomVinylColor();
+            if (changedDisc) {
+              showDeckToast(`Disco ${meta.discNumber} de ${meta.totalDiscs} · Lado ${meta.side}`);
+            } else if (track.album) {
+              showDeckToast("Disco no prato: " + track.album);
+            }
           }
-          lastPlayedMeta = { albumId: albId, side: meta.side };
+          lastPlayedMeta = { albumId: albId, discNumber: meta.discNumber, side: meta.side };
         }
 
         if (bSig !== lastBoundSig) {
@@ -2340,17 +2387,18 @@
         const bEnd = bounds[meta.sideIndex + 1] || 1;
         sideFracForArm = bStart + trackFrac * (bEnd - bStart);
 
+        const discPrefix = meta.totalDiscs > 1 ? `Disco ${meta.discNumber}/${meta.totalDiscs} · ` : "";
         els.trackCounterRow.classList.remove("hidden");
         els.trackCounterText.textContent = meta.canFlip
-          ? `Side ${meta.side} · ${meta.sideIndex + 1} de ${meta.sideCount} (Total ${track.trackIndex + 1}/${track.tracks.length})`
-          : `Faixa ${track.trackIndex + 1} de ${track.tracks.length}`;
+          ? `${discPrefix}Side ${meta.side} · ${meta.sideIndex + 1} de ${meta.sideCount} (Total ${track.trackIndex + 1}/${track.tracks.length})`
+          : `${discPrefix}Faixa ${track.trackIndex + 1} de ${track.tracks.length}`;
         els.counterFill.style.width = `${Math.round(((meta.sideIndex + 1) / Math.max(1, meta.sideCount)) * 100)}%`;
 
         if (els.trackSidePill) {
-          els.trackSidePill.textContent = "LADO " + meta.side;
+          els.trackSidePill.textContent = meta.totalDiscs > 1 ? `D${meta.discNumber} · LADO ${meta.side}` : ("LADO " + meta.side);
           els.trackSidePill.classList.toggle("side-b", meta.side === "B");
         }
-        if (els.labelSideBadge) els.labelSideBadge.textContent = "SIDE " + meta.side;
+        if (els.labelSideBadge) els.labelSideBadge.textContent = meta.totalDiscs > 1 ? `D${meta.discNumber} · ${meta.side}` : ("SIDE " + meta.side);
         if (els.btnFlipSide) {
           els.btnFlipSide.textContent = "SIDE " + meta.side;
           els.btnFlipSide.classList.toggle("side-b", meta.side === "B");
@@ -2361,7 +2409,7 @@
           els.btnSleeveFlip.textContent = meta.side === "A" ? "Virar p/ B" : "Virar p/ A";
         }
         if (els.lyricsAlbumSub) {
-          els.lyricsAlbumSub.textContent = (track.album || "") + (meta.canFlip ? ` · Side ${meta.side}` : "");
+          els.lyricsAlbumSub.textContent = (track.album || "") + (meta.totalDiscs > 1 ? ` · Disco ${meta.discNumber}/${meta.totalDiscs}` : "") + (meta.canFlip ? ` · Side ${meta.side}` : "");
         }
       } else {
         sideFracForArm = dur > 0 ? Math.max(0, Math.min(0.995, pos / dur)) : 0.12;
@@ -2415,7 +2463,7 @@
     }
 
     if (track && state.activeKind !== "none") {
-      const vinylCount = (Array.isArray(track.tracks) && track.tracks.length > 0) ? track.tracks.length : 1;
+      const vinylCount = activeMeta ? activeMeta.discCount : ((Array.isArray(track.tracks) && track.tracks.length > 0) ? track.tracks.length : 1);
       currentVinylInch = vinylCount <= 2 ? 7 : (vinylCount <= 6 ? 10 : 12);
     } else {
       currentVinylInch = 12;

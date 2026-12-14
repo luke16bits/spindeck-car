@@ -1293,6 +1293,7 @@ body[data-vinyl-size="7"] .slipmat-layer {
   justify-content: center;
   will-change: transform;
   backface-visibility: hidden;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.86), 0 0 0 1.5px rgba(255, 255, 255, 0.16);
   transition: width 0.35s ease, height 0.35s ease;
 }
 
@@ -1346,7 +1347,7 @@ body[data-vinyl-size="7"] .vinyl-label {
 
 .vinyl-sheen {
   position: absolute;
-  inset: 5px;
+  inset: 2px;
   z-index: 3;
   border-radius: 50%;
   background:
