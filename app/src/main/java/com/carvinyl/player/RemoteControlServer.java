@@ -238,7 +238,7 @@ public class RemoteControlServer {
         }
 
         if ("GET".equals(method) && "/api/cover".equals(path)) {
-            String albumId = query.getOrDefault("albumId", "");
+            String albumId = qParam(query, "albumId");
             String dataUrl = host.getLocalCoverDataUrl(albumId);
             if (dataUrl != null && dataUrl.startsWith("data:image/")) {
                 int comma = dataUrl.indexOf(',');
@@ -256,9 +256,9 @@ public class RemoteControlServer {
 
         if ("GET".equals(method) && ("/api/tidal".equals(path) || "/api/ytm".equals(path) || "/api/spotify".equals(path))) {
             String source = path.substring(5);
-            String action = query.getOrDefault("action", "");
-            String arg1 = query.getOrDefault("arg1", "");
-            String arg2 = query.getOrDefault("arg2", "");
+            String action = qParam(query, "action");
+            String arg1 = qParam(query, "arg1");
+            String arg2 = qParam(query, "arg2");
             try {
                 JSONObject data = host.querySource(source, action, arg1, arg2);
                 JSONObject wrap = new JSONObject();
@@ -380,6 +380,11 @@ public class RemoteControlServer {
         }
         if (b == -1 && bos.size() == 0) return null;
         return bos.toString("UTF-8");
+    }
+
+    private static String qParam(Map<String, String> query, String key) {
+        String v = query.get(key);
+        return v != null ? v : "";
     }
 
     private static void parseQuery(String qs, Map<String, String> out) {
