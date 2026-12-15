@@ -169,6 +169,7 @@
       let currentTab = "estante";
       let currentSub = "favorites";
       let navStack = [];
+      let estanteAllAlbums = [];
       let lastDetailTracks = [];
       let lastDetailTitle = "";
       let lastDetailSource = "estante";
@@ -282,15 +283,18 @@
       function openTab(tab) {
         currentTab = tab;
         navStack = [];
+        els.searchInput.value = "";
         els.backBar.classList.add("hidden");
         document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
         if (tab === "estante") {
           els.subBar.classList.add("hidden");
-          els.searchBar.classList.add("hidden");
+          els.searchBar.classList.remove("hidden");
+          els.searchInput.placeholder = "Filtrar álbuns na Estante...";
           loadEstante();
         } else {
           els.subBar.classList.remove("hidden");
           els.searchBar.classList.remove("hidden");
+          els.searchInput.placeholder = "Buscar música, álbum ou artista...";
           renderSubBar();
           loadSource(tab, currentSub);
         }
@@ -330,14 +334,26 @@
             _kind: a.isSpotify ? "spotify" : (a.isYtm ? "ytm" : "tidal")
           }));
           const all = local.concat(stream);
+          estanteAllAlbums = all;
           if (!all.length) {
             els.contentArea.innerHTML = '<div class="msg">Nenhum disco na Estante ainda.</div>';
             return;
           }
-          renderAlbumGrid(all);
+          filterAndRenderEstante();
         } catch (e) {
           els.contentArea.innerHTML = '<div class="msg">Erro ao carregar estante.</div>';
         }
+      }
+
+      function filterAndRenderEstante() {
+        const q = (els.searchInput.value || "").trim().toLowerCase();
+        const list = q
+          ? estanteAllAlbums.filter((a) =>
+              (a.title || a.name || "").toLowerCase().includes(q) ||
+              (a.artist || "").toLowerCase().includes(q) ||
+              (a.folderName || "").toLowerCase().includes(q))
+          : estanteAllAlbums;
+        renderAlbumGrid(list);
       }
 
       async function loadSource(source, action, arg1 = "", arg2 = "", pushNav = false, titleLabel = "") {
@@ -551,8 +567,15 @@
 
       document.querySelectorAll(".tab-btn").forEach((b) => { b.onclick = () => openTab(b.dataset.tab); });
       els.btnSearchGo.onclick = () => {
+        if (currentTab === "estante") {
+          filterAndRenderEstante();
+          return;
+        }
         const q = (els.searchInput.value || "").trim();
         if (q) loadSource(currentTab, "search", q);
+      };
+      els.searchInput.oninput = () => {
+        if (currentTab === "estante") filterAndRenderEstante();
       };
       els.searchInput.onkeydown = (e) => { if (e.key === "Enter") els.btnSearchGo.click(); };
       els.btnBack.onclick = () => openTab(currentTab);
