@@ -81,6 +81,47 @@ public class LocalPlaybackService extends Service {
     private String currentCoverUrl = "";
     private String sourceLabel = "Local SD";
 
+    public interface YtmWebBridge {
+        void load(int gen, String videoId, long seekMs, float pitch);
+        void play();
+        void pause();
+        void seekTo(long ms);
+        void setPitch(float pitch);
+        void stop();
+    }
+
+    private static volatile YtmWebBridge ytmWebBridge;
+    private boolean isYtmWebMode = false;
+    private long ytmWebPosMs = 0L;
+    private long ytmWebDurMs = 0L;
+    private int ytmWebGen = 0;
+
+    public static void setYtmWebBridge(YtmWebBridge b) {
+        ytmWebBridge = b;
+    }
+
+    public static void reportYtmWebTick(int gen, long posMs, long durMs, boolean playing, boolean ended) {
+        LocalPlaybackService svc = instance;
+        if (svc == null) return;
+        svc.handler.post(() -> {
+            if (!svc.isYtmWebMode || gen != svc.ytmWebGen) return;
+            svc.ytmWebPosMs = Math.max(0L, posMs);
+            if (durMs > 0) svc.ytmWebDurMs = durMs;
+            boolean stateChanged = (svc.isPlaying != playing) || !svc.isPrepared || svc.isBufferingTrack;
+            svc.isPrepared = true;
+            svc.isBufferingTrack = false;
+            svc.isPlaying = playing;
+            if (ended) {
+                svc.handleTrackCompleted();
+                return;
+            }
+            if (stateChanged) {
+                svc.updateSystemSession();
+            }
+            svc.emitState();
+        });
+    }
+
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
@@ -367,6 +408,18 @@ public class LocalPlaybackService extends Service {
         }
 
         if (!ytmVideoId.isEmpty()) {
+            YtmWebBridge wb = ytmWebBridge;
+            if (wb != null) {
+                isYtmWebMode = true;
+                ytmWebGen++;
+                final int webGen = ytmWebGen;
+                ytmWebPosMs = pendingSeekMs;
+                ytmWebDurMs = Math.round(track.optDouble("durationSec", 0) * 1000.0);
+                updateSystemSession();
+                emitState();
+                wb.load(webGen, ytmVideoId, pendingSeekMs, pitchFactor);
+                return;
+            }
             updateSystemSession();
             emitState();
             bgExecutor.execute(() -> {
@@ -453,28 +506,7 @@ public class LocalPlaybackService extends Service {
                 emitState();
                 saveResumeStateAsync();
             });
-            player.setOnCompletionListener(mp -> {
-                if (currentIndex + 1 < currentTracks.length()) {
-                    currentIndex++;
-                    pendingSeekMs = 0L;
-                    playCurrentTrack();
-                } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id")) && !"ytm-queue".equals(currentAlbum.optString("id"))) {
-                    LocalLibraryManager lm = new LocalLibraryManager(this);
-                    JSONObject nextAlb = lm.findNextAlbum(currentAlbum.optString("id"));
-                    if (nextAlb != null) {
-                        String nextCover = lm.getCoverDataUrl(nextAlb.optString("id"));
-                        startAlbum(nextAlb, 0, 0L, nextCover, "Local SD");
-                        return;
-                    }
-                    isPlaying = false;
-                    updateSystemSession();
-                    emitState();
-                } else {
-                    isPlaying = false;
-                    updateSystemSession();
-                    emitState();
-                }
-            });
+            player.setOnCompletionListener(mp -> handleTrackCompleted());
             player.setOnErrorListener((mp, what, extra) -> {
                 Log.e(TAG, "MediaPlayer error what=" + what + " extra=" + extra + " src=" + sourceStr);
                 isPrepared = false;
@@ -497,9 +529,34 @@ public class LocalPlaybackService extends Service {
         }
     }
 
+    private void handleTrackCompleted() {
+        if (currentIndex + 1 < currentTracks.length()) {
+            currentIndex++;
+            pendingSeekMs = 0L;
+            playCurrentTrack();
+        } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id")) && !"ytm-queue".equals(currentAlbum.optString("id"))) {
+            LocalLibraryManager lm = new LocalLibraryManager(this);
+            JSONObject nextAlb = lm.findNextAlbum(currentAlbum.optString("id"));
+            if (nextAlb != null) {
+                String nextCover = lm.getCoverDataUrl(nextAlb.optString("id"));
+                startAlbum(nextAlb, 0, 0L, nextCover, "Local SD");
+                return;
+            }
+            isPlaying = false;
+            updateSystemSession();
+            emitState();
+        } else {
+            isPlaying = false;
+            updateSystemSession();
+            emitState();
+        }
+    }
+
     private void applyPitch(float speed) {
         pitchFactor = speed;
-        if (player != null && isPrepared) {
+        if (isYtmWebMode && ytmWebBridge != null) {
+            ytmWebBridge.setPitch(pitchFactor);
+        } else if (player != null && isPrepared) {
             applyPlaybackParams(player);
         }
         updateSystemSession();
@@ -526,7 +583,14 @@ public class LocalPlaybackService extends Service {
     }
 
     private void pauseInternal() {
-        if (player != null && isPrepared && isPlaying) {
+        if (isYtmWebMode && ytmWebBridge != null) {
+            ytmWebBridge.pause();
+            isPlaying = false;
+            isBufferingTrack = false;
+            saveResumeStateSync();
+            updateSystemSession();
+            emitState();
+        } else if (player != null && isPrepared && isPlaying) {
             try {
                 player.pause();
             } catch (Exception ignored) {
@@ -546,7 +610,13 @@ public class LocalPlaybackService extends Service {
     }
 
     private void resumeInternal() {
-        if (player != null && isPrepared && !isPlaying) {
+        if (isYtmWebMode && ytmWebBridge != null) {
+            requestFocus();
+            ytmWebBridge.play();
+            isPlaying = true;
+            updateSystemSession();
+            emitState();
+        } else if (player != null && isPrepared && !isPlaying) {
             requestFocus();
             try {
                 applyPlaybackParams(player);
@@ -567,6 +637,10 @@ public class LocalPlaybackService extends Service {
 
     private void prevTrack() {
         if (currentTracks.length() == 0) return;
+        if (isYtmWebMode && isPrepared && ytmWebPosMs > 4000) {
+            seekToMs(0);
+            return;
+        }
         if (player != null && isPrepared) {
             try {
                 if (player.getCurrentPosition() > 4000) {
@@ -581,6 +655,14 @@ public class LocalPlaybackService extends Service {
     }
 
     private void seekToMs(long ms) {
+        if (isYtmWebMode && ytmWebBridge != null) {
+            ytmWebPosMs = Math.max(0L, ms);
+            ytmWebBridge.seekTo(ytmWebPosMs);
+            saveResumeStateAsync();
+            updateSystemSession();
+            emitState();
+            return;
+        }
         if (player == null || !isPrepared) return;
         try {
             player.seekTo((int) Math.max(0L, ms));
@@ -628,6 +710,10 @@ public class LocalPlaybackService extends Service {
 
     private void releasePlayer() {
         isPrepared = false;
+        if (isYtmWebMode && ytmWebBridge != null) {
+            ytmWebBridge.stop();
+        }
+        isYtmWebMode = false;
         if (player != null) {
             try {
                 player.reset();
@@ -678,7 +764,10 @@ public class LocalPlaybackService extends Service {
         JSONObject track = currentTracks.optJSONObject(currentIndex);
         long pos = 0;
         long dur = 0;
-        if (player != null && isPrepared) {
+        if (isYtmWebMode) {
+            pos = ytmWebPosMs;
+            dur = ytmWebDurMs;
+        } else if (player != null && isPrepared) {
             try {
                 pos = Math.max(0, player.getCurrentPosition());
                 int d = player.getDuration();
@@ -732,7 +821,10 @@ public class LocalPlaybackService extends Service {
 
         double posSec = 0;
         double durSec = track.optDouble("duration", 0);
-        if (player != null && isPrepared) {
+        if (isYtmWebMode) {
+            posSec = Math.max(0, ytmWebPosMs / 1000.0);
+            if (ytmWebDurMs > 0) durSec = ytmWebDurMs / 1000.0;
+        } else if (player != null && isPrepared) {
             try {
                 posSec = Math.max(0, player.getCurrentPosition() / 1000.0);
                 int d = player.getDuration();
@@ -778,7 +870,10 @@ public class LocalPlaybackService extends Service {
         }
         long posMs = pendingSeekMs;
         long durMs = 0L;
-        if (player != null && isPrepared) {
+        if (isYtmWebMode) {
+            posMs = ytmWebPosMs;
+            durMs = ytmWebDurMs;
+        } else if (player != null && isPrepared) {
             try {
                 posMs = Math.max(0L, player.getCurrentPosition());
                 int d = player.getDuration();

@@ -21,6 +21,8 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -37,6 +39,10 @@ public class MainActivity extends Activity {
     private static final int REQ_STORAGE = 1002;
 
     private WebView webView;
+    private WebView ytmWebPlayer;
+    private volatile int activeYtmGen = 0;
+    private volatile long pendingYtmSeekMs = 0L;
+    private volatile float pendingYtmPitch = 1.0f;
     private LocalLibraryManager libraryManager;
     private TidalService tidalService;
     private YouTubeMusicService ytmService;
@@ -94,6 +100,107 @@ public class MainActivity extends Activity {
 
         LocalPlaybackService.setUiListener(loc -> runOnUiThread(this::pushCombinedState));
         libraryManager.setScanListener(status -> runOnUiThread(() -> pushLibraryState(status)));
+        LocalPlaybackService.setYtmWebBridge(new LocalPlaybackService.YtmWebBridge() {
+            @Override
+            public void load(int gen, String videoId, long seekMs, float pitch) {
+                mainHandler.post(() -> loadYtmInWebPlayer(gen, videoId, seekMs, pitch));
+            }
+            @Override
+            public void play() {
+                mainHandler.post(() -> evalYtmJs("var v=document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}"));
+            }
+            @Override
+            public void pause() {
+                mainHandler.post(() -> evalYtmJs("var v=document.querySelector('video');if(v)v.pause();"));
+            }
+            @Override
+            public void seekTo(long ms) {
+                mainHandler.post(() -> evalYtmJs("var v=document.querySelector('video');if(v&&isFinite(v.duration))v.currentTime=" + (ms / 1000.0) + ";"));
+            }
+            @Override
+            public void setPitch(float pitch) {
+                pendingYtmPitch = pitch;
+                mainHandler.post(() -> evalYtmJs("var v=document.querySelector('video');if(v){v.preservesPitch=false;v.playbackRate=" + pitch + ";}"));
+            }
+            @Override
+            public void stop() {
+                activeYtmGen = 0;
+                mainHandler.post(() -> {
+                    if (ytmWebPlayer != null) {
+                        ytmWebPlayer.stopLoading();
+                        ytmWebPlayer.loadUrl("about:blank");
+                    }
+                });
+            }
+        });
+    }
+
+    private void evalYtmJs(String js) {
+        if (ytmWebPlayer != null) ytmWebPlayer.evaluateJavascript("(function(){" + js + "})();", null);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void loadYtmInWebPlayer(int gen, String videoId, long seekMs, float pitch) {
+        activeYtmGen = gen;
+        pendingYtmSeekMs = seekMs;
+        pendingYtmPitch = pitch;
+        if (ytmWebPlayer == null) {
+            ytmWebPlayer = new WebView(this);
+            WebSettings ws = ytmWebPlayer.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            ytmWebPlayer.setAlpha(0.01f);
+            ytmWebPlayer.setFocusable(false);
+            ytmWebPlayer.setClickable(false);
+            ytmWebPlayer.addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void onTick(int tGen, long posMs, long durMs, boolean playing, boolean ended) {
+                    LocalPlaybackService.reportYtmWebTick(tGen, posMs, durMs, playing, ended);
+                }
+            }, "SpinDeckYtmTick");
+            if (getWindow().getDecorView() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) getWindow().getDecorView()).addView(
+                        ytmWebPlayer, 0, new android.view.ViewGroup.LayoutParams(320, 180));
+            }
+            ytmWebPlayer.setWebViewClient(new WebViewClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    String u = request.getUrl().toString();
+                    if (u.contains("doubleclick.net") || u.contains("googleadservices.com") || u.contains("/pagead/")) {
+                        return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                    return super.shouldInterceptRequest(view, request);
+                }
+
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    if (activeYtmGen == 0 || url == null || !url.contains("youtube.com/watch")) return;
+                    int curGen = activeYtmGen;
+                    double seekSec = pendingYtmSeekMs / 1000.0;
+                    float curPitch = pendingYtmPitch;
+                    String script =
+                            "(function(){" +
+                            "if(window.__sdTimer)clearInterval(window.__sdTimer);" +
+                            "var seekDone=false,lastEnded=false;" +
+                            "window.__sdTimer=setInterval(function(){" +
+                            "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button');if(skip)skip.click();" +
+                            "var v=document.querySelector('video');if(!v)return;" +
+                            "v.muted=false;v.preservesPitch=false;if(Math.abs(v.playbackRate-" + curPitch + ")>0.005)v.playbackRate=" + curPitch + ";" +
+                            "if(!seekDone && " + seekSec + ">1 && v.readyState>=1 && isFinite(v.duration)){v.currentTime=" + seekSec + ";seekDone=true;}" +
+                            "if(v.paused && !v.ended && v.currentTime<0.5){v.play().catch(function(){});}" +
+                            "var dur=isFinite(v.duration)?Math.round(v.duration*1000):0;" +
+                            "var pos=isFinite(v.currentTime)?Math.round(v.currentTime*1000):0;" +
+                            "var end=!!v.ended;" +
+                            "if(end&&lastEnded)return;lastEnded=end;" +
+                            "SpinDeckYtmTick.onTick(" + curGen + ",pos,dur,!v.paused,end);" +
+                            "},350);})();";
+                    view.evaluateJavascript(script, null);
+                }
+            });
+        }
+        ytmWebPlayer.stopLoading();
+        ytmWebPlayer.loadUrl("https://music.youtube.com/watch?v=" + android.net.Uri.encode(videoId));
     }
 
     @Override
@@ -113,6 +220,11 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         LocalPlaybackService.setUiListener(null);
         libraryManager.setScanListener(null);
+        LocalPlaybackService.setYtmWebBridge(null);
+        if (ytmWebPlayer != null) {
+            ytmWebPlayer.destroy();
+            ytmWebPlayer = null;
+        }
         bgExecutor.shutdownNow();
         if (webView != null) {
             webView.destroy();

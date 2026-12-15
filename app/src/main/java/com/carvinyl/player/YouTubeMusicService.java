@@ -46,6 +46,20 @@ public class YouTubeMusicService {
     private final SharedPreferences prefs;
     private final File cacheDir;
 
+    public interface StreamCallback {
+        void onResult(String url, String userAgent);
+    }
+
+    public interface WebViewStreamResolver {
+        void resolve(String videoId, StreamCallback cb);
+    }
+
+    private static volatile WebViewStreamResolver webViewResolver;
+
+    public static void setWebViewStreamResolver(WebViewStreamResolver resolver) {
+        webViewResolver = resolver;
+    }
+
     private static final int PROXY_CHUNK_BYTES = 512 * 1024;
     private static ServerSocket proxyServer;
     private static int proxyPort = 0;
@@ -53,8 +67,8 @@ public class YouTubeMusicService {
     private static final Map<String, StreamEntry> streamCache = new ConcurrentHashMap<>();
 
     private static class StreamEntry {
-        final File file;
-        final long contentLength;
+        volatile File file;
+        volatile long contentLength;
         final String mimeType;
         volatile long downloadedBytes = 0;
         volatile boolean done = false;
@@ -224,78 +238,121 @@ public class YouTubeMusicService {
     }
 
     public String resolveStreamUrl(String videoId) throws Exception {
-        JSONObject client = new JSONObject();
-        client.put("clientName", "IOS");
-        client.put("clientVersion", "20.10.4");
-        client.put("deviceMake", "Apple");
-        client.put("deviceModel", "iPhone16,2");
-        client.put("osName", "iPhone");
-        client.put("osVersion", "18.3.2.22D82");
-        client.put("hl", "pt");
-        client.put("gl", "BR");
-
-        JSONObject context = new JSONObject().put("client", client);
-        JSONObject body = new JSONObject();
-        body.put("context", context);
-        body.put("videoId", videoId);
-        body.put("contentCheckOk", true);
-        body.put("racyCheckOk", true);
-
-        JSONObject resp = postJson("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", body, IOS_USER_AGENT, false);
-        JSONObject ps = resp.optJSONObject("playabilityStatus");
-        String status = ps != null ? ps.optString("status", "") : "";
-        if (!"OK".equalsIgnoreCase(status)) {
-            String reason = ps != null ? ps.optString("reason", "Indisponível no YouTube Music") : "Erro ao reproduzir";
-            throw new Exception("YT Music: " + reason);
-        }
-        JSONObject sd = resp.optJSONObject("streamingData");
-        JSONArray af = sd != null ? sd.optJSONArray("adaptiveFormats") : null;
-        if (af == null || af.length() == 0) {
-            throw new Exception("YT Music: nenhum formato de áudio disponível");
-        }
-
-        JSONObject bestFmt = null;
-        int bestScore = -1;
-        for (int i = 0; i < af.length(); i++) {
-            JSONObject fmt = af.optJSONObject(i);
-            if (fmt == null) continue;
-            String mime = fmt.optString("mimeType", "");
-            String url = fmt.optString("url", "");
-            if (!mime.startsWith("audio/") || url.isEmpty()) continue;
-            int itag = fmt.optInt("itag", 0);
-            int score = (itag == 140) ? 100 : (itag == 251 || mime.contains("opus") ? 70 : (itag == 139 ? 50 : 20));
-            if (score > bestScore) {
-                bestScore = score;
-                bestFmt = fmt;
-            }
-        }
-        if (bestFmt == null) {
-            throw new Exception("YT Music: URL de áudio não encontrada");
-        }
-        String rawUrl = bestFmt.getString("url");
-        long clen = 0L;
-        try {
-            clen = Long.parseLong(bestFmt.optString("contentLength", "0"));
-        } catch (Exception ignored) {
-        }
-        if (clen <= 0) clen = probeContentLength(rawUrl);
-        String mime = bestFmt.optString("mimeType", "audio/mp4").split(";")[0].trim();
         ensureProxyStarted();
-
-        File finalFile = new File(cacheDir, "ytm_" + videoId.replaceAll("[^a-zA-Z0-9_-]", "") + ".m4a");
-        if (finalFile.exists() && finalFile.length() > 0 && (clen <= 0 || finalFile.length() == clen)) {
-            StreamEntry cached = new StreamEntry(finalFile, finalFile.length(), mime);
+        String safeId = videoId.replaceAll("[^a-zA-Z0-9_-]", "");
+        File finalFile = new File(cacheDir, "ytm2_" + safeId + ".m4a");
+        File partFile = new File(cacheDir, "ytm2_" + safeId + ".part");
+        if (finalFile.exists() && finalFile.length() > 131072) {
+            StreamEntry cached = new StreamEntry(finalFile, finalFile.length(), "audio/mp4");
             cached.downloadedBytes = finalFile.length();
             cached.done = true;
             streamCache.put(videoId, cached);
             return "http://127.0.0.1:" + proxyPort + "/ytm?v=" + videoId;
         }
+        if (partFile.exists()) partFile.delete();
+
+        String resolvedUrl = null;
+        String resolvedUa = IOS_USER_AGENT;
+        long clen = 0L;
+        String mime = "audio/mp4";
+
+        // 1) Prefer real Chromium WebView interception (carries valid BotGuard poToken + n-sig, no 1MB cutoff)
+        WebViewStreamResolver resolver = webViewResolver;
+        if (resolver != null) {
+            final String[] resHolder = new String[2];
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            resolver.resolve(videoId, (u, ua) -> {
+                resHolder[0] = u;
+                resHolder[1] = ua;
+                latch.countDown();
+            });
+            try {
+                latch.await(11, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            if (resHolder[0] != null && !resHolder[0].isEmpty()) {
+                resolvedUrl = resHolder[0].replaceAll("([?&])(range|ump|srfvp|rn|rbuf)=[^&]*", "$1")
+                        .replace("?&", "?").replaceAll("&{2,}", "&");
+                if (resolvedUrl.endsWith("&") || resolvedUrl.endsWith("?")) {
+                    resolvedUrl = resolvedUrl.substring(0, resolvedUrl.length() - 1);
+                }
+                if (resHolder[1] != null && !resHolder[1].isEmpty()) resolvedUa = resHolder[1];
+                clen = extractClenFromUrl(resolvedUrl);
+                if (resolvedUrl.contains("mime=audio%2Fwebm") || resolvedUrl.contains("mime=audio/webm")) {
+                    mime = "audio/webm";
+                }
+                android.util.Log.i("YouTubeMusicService", "Resolved via WebView for " + videoId + " clen=" + clen);
+            }
+        }
+
+        // 2) Fallback to IOS InnerTube client if WebView resolver unavailable
+        if (resolvedUrl == null) {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "IOS");
+            client.put("clientVersion", "20.10.4");
+            client.put("deviceMake", "Apple");
+            client.put("deviceModel", "iPhone16,2");
+            client.put("osName", "iPhone");
+            client.put("osVersion", "18.3.2.22D82");
+            client.put("hl", "pt");
+            client.put("gl", "BR");
+
+            JSONObject context = new JSONObject().put("client", client);
+            JSONObject body = new JSONObject();
+            body.put("context", context);
+            body.put("videoId", videoId);
+            body.put("contentCheckOk", true);
+            body.put("racyCheckOk", true);
+
+            JSONObject resp = postJson("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", body, IOS_USER_AGENT, false);
+            JSONObject ps = resp.optJSONObject("playabilityStatus");
+            String status = ps != null ? ps.optString("status", "") : "";
+            if (!"OK".equalsIgnoreCase(status)) {
+                String reason = ps != null ? ps.optString("reason", "Indisponível no YouTube Music") : "Erro ao reproduzir";
+                throw new Exception("YT Music: " + reason);
+            }
+            JSONObject sd = resp.optJSONObject("streamingData");
+            JSONArray af = sd != null ? sd.optJSONArray("adaptiveFormats") : null;
+            if (af == null || af.length() == 0) {
+                throw new Exception("YT Music: nenhum formato de áudio disponível");
+            }
+
+            JSONObject bestFmt = null;
+            int bestScore = -1;
+            for (int i = 0; i < af.length(); i++) {
+                JSONObject fmt = af.optJSONObject(i);
+                if (fmt == null) continue;
+                String m = fmt.optString("mimeType", "");
+                String url = fmt.optString("url", "");
+                if (!m.startsWith("audio/") || url.isEmpty()) continue;
+                int itag = fmt.optInt("itag", 0);
+                int score = (itag == 140) ? 100 : (itag == 251 || m.contains("opus") ? 70 : (itag == 139 ? 50 : 20));
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestFmt = fmt;
+                }
+            }
+            if (bestFmt == null) {
+                throw new Exception("YT Music: URL de áudio não encontrada");
+            }
+            resolvedUrl = bestFmt.getString("url");
+            try {
+                clen = Long.parseLong(bestFmt.optString("contentLength", "0"));
+            } catch (Exception ignored) {
+            }
+            mime = bestFmt.optString("mimeType", "audio/mp4").split(";")[0].trim();
+        }
+
+        if (clen <= 0) clen = probeContentLength(resolvedUrl, resolvedUa);
 
         pruneOldYtmCache(finalFile.getName());
-        StreamEntry entry = new StreamEntry(finalFile, clen, mime);
+        StreamEntry entry = new StreamEntry(partFile, clen, mime);
         streamCache.put(videoId, entry);
-        proxyPool.execute(() -> downloadChunkedToFile(rawUrl, entry));
-        long waitEnd = System.currentTimeMillis() + 2500;
+        final String dlUrl = resolvedUrl;
+        final String dlUa = resolvedUa;
+        final File targetFinal = finalFile;
+        proxyPool.execute(() -> downloadChunkedToFile(dlUrl, dlUa, entry, targetFinal));
+        long waitEnd = System.currentTimeMillis() + 3000;
         while (entry.downloadedBytes < 32768 && !entry.done && !entry.failed && System.currentTimeMillis() < waitEnd) {
             try { Thread.sleep(30); } catch (InterruptedException ignored) {}
         }
@@ -303,6 +360,18 @@ public class YouTubeMusicService {
             throw new Exception("YT Music: falha ao baixar áudio");
         }
         return "http://127.0.0.1:" + proxyPort + "/ytm?v=" + videoId;
+    }
+
+    private static long extractClenFromUrl(String url) {
+        try {
+            int idx = url.indexOf("clen=");
+            if (idx >= 0) {
+                String sub = url.substring(idx + 5).split("&")[0];
+                return Long.parseLong(sub);
+            }
+        } catch (Exception ignored) {
+        }
+        return 0L;
     }
 
     private void pruneOldYtmCache(String keepName) {
@@ -316,7 +385,7 @@ public class YouTubeMusicService {
         }
     }
 
-    private static void downloadChunkedToFile(String urlStr, StreamEntry entry) {
+    private static void downloadChunkedToFile(String urlStr, String ua, StreamEntry entry, File finalFile) {
         long total = entry.contentLength;
         try (RandomAccessFile raf = new RandomAccessFile(entry.file, "rw")) {
             raf.setLength(0);
@@ -326,16 +395,28 @@ public class YouTubeMusicService {
                 long chunkEnd = pos + PROXY_CHUNK_BYTES - 1;
                 if (total > 0 && chunkEnd >= total) chunkEnd = total - 1;
                 boolean chunkOk = false;
+                int lastCode = 0;
                 for (int attempt = 0; attempt < 3 && !chunkOk; attempt++) {
                     HttpURLConnection up = null;
                     try {
-                        up = (HttpURLConnection) new URL(urlStr).openConnection();
-                        up.setConnectTimeout(10000);
-                        up.setReadTimeout(15000);
-                        up.setRequestProperty("User-Agent", IOS_USER_AGENT);
-                        up.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
-                        int code = up.getResponseCode();
-                        if (code >= 200 && code < 300) {
+                        String reqUrl = urlStr;
+                        boolean isWebUrl = urlStr.contains("c=WEB");
+                        if (isWebUrl) {
+                            long reqEnd = total > 0 ? (total - 1) : 10485759L;
+                            reqUrl = urlStr + (urlStr.contains("?") ? "&" : "?") + "range=" + pos + "-" + reqEnd;
+                        }
+                        up = (HttpURLConnection) new URL(reqUrl).openConnection();
+                        up.setConnectTimeout(8000);
+                        up.setReadTimeout(20000);
+                        up.setRequestProperty("User-Agent", ua);
+                        if (isWebUrl) {
+                            up.setRequestProperty("Origin", "https://music.youtube.com");
+                            up.setRequestProperty("Referer", "https://music.youtube.com/");
+                        } else {
+                            up.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
+                        }
+                        lastCode = up.getResponseCode();
+                        if (lastCode >= 200 && lastCode < 300) {
                             long chunkWritten = 0;
                             raf.seek(pos);
                             try (InputStream is = up.getInputStream()) {
@@ -346,15 +427,23 @@ public class YouTubeMusicService {
                                     entry.downloadedBytes = Math.max(entry.downloadedBytes, pos + chunkWritten);
                                 }
                             }
+                            android.util.Log.i("YouTubeMusicService", "Chunk pos=" + pos + " code=" + lastCode + " bytes=" + chunkWritten);
                             if (chunkWritten > 0) {
                                 pos += chunkWritten;
                                 chunkOk = true;
-                                if (total <= 0 && chunkWritten < PROXY_CHUNK_BYTES) {
+                                if (total <= 0 && !isWebUrl && chunkWritten < PROXY_CHUNK_BYTES) {
                                     total = pos;
+                                    entry.contentLength = total;
+                                } else if (isWebUrl && (total <= 0 || pos >= total)) {
+                                    total = pos;
+                                    entry.contentLength = total;
                                 }
                             }
+                        } else {
+                            android.util.Log.w("YouTubeMusicService", "Chunk HTTP " + lastCode + " at pos=" + pos);
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        android.util.Log.w("YouTubeMusicService", "Chunk err at pos=" + pos + ": " + e);
                     } finally {
                         if (up != null) up.disconnect();
                     }
@@ -363,11 +452,21 @@ public class YouTubeMusicService {
                     }
                 }
                 if (!chunkOk) {
+                    android.util.Log.e("YouTubeMusicService", "Chunk failed at pos=" + pos + " http=" + lastCode);
                     entry.failed = true;
                     return;
                 }
             }
             entry.done = true;
+            android.util.Log.i("YouTubeMusicService", "Download complete bytes=" + pos);
+            try {
+                if (finalFile != null && entry.file.exists() && !entry.file.equals(finalFile)) {
+                    if (entry.file.renameTo(finalFile)) {
+                        entry.file = finalFile;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         } catch (Exception e) {
             entry.failed = true;
         }
@@ -474,12 +573,12 @@ public class YouTubeMusicService {
         }
     }
 
-    private static long probeContentLength(String urlStr) {
+    private static long probeContentLength(String urlStr, String ua) {
         try {
             HttpURLConnection up = (HttpURLConnection) new URL(urlStr).openConnection();
             up.setConnectTimeout(8000);
             up.setReadTimeout(8000);
-            up.setRequestProperty("User-Agent", IOS_USER_AGENT);
+            up.setRequestProperty("User-Agent", ua);
             up.setRequestProperty("Range", "bytes=0-1");
             int code = up.getResponseCode();
             String cr = up.getHeaderField("Content-Range");
