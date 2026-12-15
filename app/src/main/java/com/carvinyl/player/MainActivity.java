@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private WebView ytmWebPlayer;
     private volatile int activeYtmGen = 0;
+    private volatile String activeYtmVideoId = "";
     private volatile long pendingYtmSeekMs = 0L;
     private volatile float pendingYtmPitch = 1.0f;
     private LocalLibraryManager libraryManager;
@@ -127,6 +128,7 @@ public class MainActivity extends Activity {
                 activeYtmGen = 0;
                 mainHandler.post(() -> {
                     if (ytmWebPlayer != null) {
+                        ytmWebPlayer.evaluateJavascript("if(window.__sdTimer){clearInterval(window.__sdTimer);window.__sdTimer=null;}", null);
                         ytmWebPlayer.stopLoading();
                         ytmWebPlayer.loadUrl("about:blank");
                     }
@@ -142,6 +144,7 @@ public class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void loadYtmInWebPlayer(int gen, String videoId, long seekMs, float pitch) {
         activeYtmGen = gen;
+        activeYtmVideoId = videoId;
         pendingYtmSeekMs = seekMs;
         pendingYtmPitch = pitch;
         if (ytmWebPlayer == null) {
@@ -177,31 +180,32 @@ public class MainActivity extends Activity {
                 public void onPageFinished(WebView view, String url) {
                     if (activeYtmGen == 0 || url == null || !url.contains("youtube.com/watch")) return;
                     int curGen = activeYtmGen;
+                    String expectedVid = activeYtmVideoId.replace("'", "");
                     double seekSec = pendingYtmSeekMs / 1000.0;
                     float curPitch = pendingYtmPitch;
                     String script =
                             "(function(){" +
                             "if(window.__sdTimer)clearInterval(window.__sdTimer);" +
                             "window.__sdPaused=false;" +
-                            "var seekDone=false,lastEnded=false,adWasShowing=false;" +
+                            "var seekDone=false,lastEnded=false,adWasShowing=false,expId='" + expectedVid + "';" +
                             "window.__sdTimer=setInterval(function(){" +
                             "var v=document.querySelector('video');" +
                             "var mp=document.querySelector('#movie_player,.html5-video-player');" +
                             "var isAd=!!(mp&&(mp.classList.contains('ad-showing')||mp.classList.contains('ad-interrupting')));" +
                             "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(skip)skip.click();" +
                             "if(!v)return;" +
+                            "if(expId&&location.search.indexOf('v=')>=0&&location.search.indexOf(expId)<0){v.muted=true;v.pause();if(!lastEnded){lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",0,0,false,true);}return;}" +
                             "if(window.__sdPaused){v.muted=true;if(!v.paused)v.pause();SpinDeckYtmTick.onTick(" + curGen + ",Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,false,false);return;}" +
                             "if(isAd){adWasShowing=true;v.muted=true;try{v.playbackRate=16.0;}catch(e){}if(isFinite(v.duration)&&v.duration>0.2){try{if(v.currentTime<v.duration-0.15)v.currentTime=v.duration-0.05;if(v.paused)v.play().catch(function(){});}catch(e){}}return;}" +
                             "if(adWasShowing){adWasShowing=false;v.muted=false;if(v.paused)v.play().catch(function(){});return;}" +
                             "v.muted=false;v.preservesPitch=false;if(Math.abs(v.playbackRate-" + curPitch + ")>0.005)v.playbackRate=" + curPitch + ";" +
                             "if(!seekDone && " + seekSec + ">1 && v.readyState>=1 && isFinite(v.duration)){v.currentTime=" + seekSec + ";seekDone=true;}" +
-                            "if(v.paused && !v.ended){v.play().catch(function(){});}" +
                             "var dur=isFinite(v.duration)?Math.round(v.duration*1000):0;" +
                             "var pos=isFinite(v.currentTime)?Math.round(v.currentTime*1000):0;" +
-                            "var end=!!v.ended;" +
-                            "if(end&&lastEnded)return;lastEnded=end;" +
-                            "SpinDeckYtmTick.onTick(" + curGen + ",pos,dur,!v.paused,end);" +
-                            "},250);})();";
+                            "if(!lastEnded && (v.ended || (dur>5000 && pos>=dur-450))){v.muted=true;v.pause();lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",dur,dur,false,true);return;}" +
+                            "if(v.paused && !v.ended && !lastEnded){v.play().catch(function(){});}" +
+                            "if(!lastEnded)SpinDeckYtmTick.onTick(" + curGen + ",pos,dur,!v.paused,false);" +
+                            "},200);})();";
                     view.evaluateJavascript(script, null);
                 }
             });
