@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.os.Build;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -153,27 +155,39 @@ public final class AmbientAudioEngine {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private static AudioTrack createLoopedTrack(short[] pcm) {
         try {
             int bytes = pcm.length * 2;
-            AudioTrack track = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build())
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build())
-                    .setBufferSizeInBytes(bytes)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build();
+            AudioTrack track;
+            if (Build.VERSION.SDK_INT >= 23) {
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(SAMPLE_RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build())
+                        .setBufferSizeInBytes(bytes)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build();
+            } else {
+                track = new AudioTrack(
+                        AudioManager.STREAM_MUSIC,
+                        SAMPLE_RATE,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bytes,
+                        AudioTrack.MODE_STATIC);
+            }
             track.write(pcm, 0, pcm.length);
             track.setLoopPoints(0, pcm.length, -1);
             track.setVolume(0f);
             return track;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }
