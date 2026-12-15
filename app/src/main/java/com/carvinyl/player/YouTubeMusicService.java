@@ -11,11 +11,18 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * YouTube Music integration via InnerTube (WEB_REMIX for catalog/library, IOS for direct audio streams).
@@ -33,6 +40,23 @@ public class YouTubeMusicService {
     private static final String KEY_COOKIES = "ytm_cookies";
 
     private final SharedPreferences prefs;
+
+    private static final int PROXY_CHUNK_BYTES = 512 * 1024;
+    private static ServerSocket proxyServer;
+    private static int proxyPort = 0;
+    private static final ExecutorService proxyPool = Executors.newCachedThreadPool();
+    private static final Map<String, StreamEntry> streamCache = new ConcurrentHashMap<>();
+
+    private static class StreamEntry {
+        final String url;
+        final long contentLength;
+        final String mimeType;
+        StreamEntry(String url, long contentLength, String mimeType) {
+            this.url = url;
+            this.contentLength = contentLength;
+            this.mimeType = mimeType;
+        }
+    }
 
     public YouTubeMusicService(Context ctx) {
         this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -221,10 +245,8 @@ public class YouTubeMusicService {
             throw new Exception("YT Music: nenhum formato de áudio disponível");
         }
 
-        String best140 = null;
-        String best139 = null;
-        String bestOpus = null;
-        String fallbackAudio = null;
+        JSONObject bestFmt = null;
+        int bestScore = -1;
         for (int i = 0; i < af.length(); i++) {
             JSONObject fmt = af.optJSONObject(i);
             if (fmt == null) continue;
@@ -232,16 +254,150 @@ public class YouTubeMusicService {
             String url = fmt.optString("url", "");
             if (!mime.startsWith("audio/") || url.isEmpty()) continue;
             int itag = fmt.optInt("itag", 0);
-            if (itag == 140) best140 = url;
-            else if (itag == 139) best139 = url;
-            else if (itag == 251 || mime.contains("opus")) bestOpus = url;
-            if (fallbackAudio == null) fallbackAudio = url;
+            int score = (itag == 140) ? 100 : (itag == 251 || mime.contains("opus") ? 70 : (itag == 139 ? 50 : 20));
+            if (score > bestScore) {
+                bestScore = score;
+                bestFmt = fmt;
+            }
         }
-        if (best140 != null) return best140;
-        if (bestOpus != null) return bestOpus;
-        if (best139 != null) return best139;
-        if (fallbackAudio != null) return fallbackAudio;
-        throw new Exception("YT Music: URL de áudio não encontrada");
+        if (bestFmt == null) {
+            throw new Exception("YT Music: URL de áudio não encontrada");
+        }
+        String rawUrl = bestFmt.getString("url");
+        long clen = 0L;
+        try {
+            clen = Long.parseLong(bestFmt.optString("contentLength", "0"));
+        } catch (Exception ignored) {
+        }
+        String mime = bestFmt.optString("mimeType", "audio/mp4").split(";")[0].trim();
+        ensureProxyStarted();
+        streamCache.put(videoId, new StreamEntry(rawUrl, clen, mime));
+        return "http://127.0.0.1:" + proxyPort + "/ytm?v=" + videoId;
+    }
+
+    private static synchronized void ensureProxyStarted() throws Exception {
+        if (proxyServer != null && !proxyServer.isClosed()) return;
+        proxyServer = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
+        proxyPort = proxyServer.getLocalPort();
+        Thread acceptThread = new Thread(() -> {
+            while (proxyServer != null && !proxyServer.isClosed()) {
+                try {
+                    Socket client = proxyServer.accept();
+                    proxyPool.execute(() -> handleProxyClient(client));
+                } catch (Exception ignored) {
+                }
+            }
+        }, "YtmProxyAccept");
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+    }
+
+    private static void handleProxyClient(Socket sock) {
+        try (Socket s = sock) {
+            s.setSoTimeout(20000);
+            BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+            String reqLine = br.readLine();
+            if (reqLine == null || reqLine.isEmpty()) return;
+            String[] parts = reqLine.split(" ");
+            String method = parts.length > 0 ? parts[0] : "GET";
+            String path = parts.length > 1 ? parts[1] : "/";
+            String rangeHdr = null;
+            String line;
+            while ((line = br.readLine()) != null && !line.isEmpty()) {
+                int colon = line.indexOf(':');
+                if (colon > 0 && "range".equalsIgnoreCase(line.substring(0, colon).trim())) {
+                    rangeHdr = line.substring(colon + 1).trim();
+                }
+            }
+
+            String vid = "";
+            int qIdx = path.indexOf("v=");
+            if (qIdx >= 0) vid = path.substring(qIdx + 2).split("&")[0];
+            StreamEntry entry = streamCache.get(vid);
+            OutputStream out = s.getOutputStream();
+            if (entry == null) {
+                out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                return;
+            }
+
+            long total = entry.contentLength;
+            if (total <= 0) total = probeContentLength(entry.url);
+            long start = 0;
+            long end = total > 0 ? total - 1 : -1;
+            boolean partial = false;
+            if (rangeHdr != null && rangeHdr.startsWith("bytes=")) {
+                partial = true;
+                String spec = rangeHdr.substring(6).split(",")[0].trim();
+                String[] rp = spec.split("-", -1);
+                if (!rp[0].isEmpty()) start = Long.parseLong(rp[0]);
+                if (rp.length > 1 && !rp[1].isEmpty()) end = Long.parseLong(rp[1]);
+                if (total > 0 && (end < 0 || end >= total)) end = total - 1;
+            }
+
+            long respLen = (total > 0 && end >= start) ? (end - start + 1) : -1;
+            StringBuilder hdr = new StringBuilder();
+            hdr.append(partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+            hdr.append("Content-Type: ").append(entry.mimeType).append("\r\n");
+            hdr.append("Accept-Ranges: bytes\r\n");
+            if (respLen >= 0) hdr.append("Content-Length: ").append(respLen).append("\r\n");
+            if (partial && total > 0 && end >= start) {
+                hdr.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(total).append("\r\n");
+            }
+            hdr.append("Connection: close\r\n\r\n");
+            out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            if ("HEAD".equalsIgnoreCase(method)) return;
+
+            long pos = start;
+            byte[] buf = new byte[16384];
+            while (end < 0 || pos <= end) {
+                long chunkEnd = pos + PROXY_CHUNK_BYTES - 1;
+                if (end >= 0 && chunkEnd > end) chunkEnd = end;
+                HttpURLConnection up = (HttpURLConnection) new URL(entry.url).openConnection();
+                up.setConnectTimeout(10000);
+                up.setReadTimeout(15000);
+                up.setRequestProperty("User-Agent", IOS_USER_AGENT);
+                up.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
+                int code = up.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    up.disconnect();
+                    break;
+                }
+                long copied = 0;
+                try (InputStream is = up.getInputStream()) {
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        copied += n;
+                    }
+                }
+                up.disconnect();
+                if (copied <= 0) break;
+                pos += copied;
+                if (end < 0 && copied < PROXY_CHUNK_BYTES) break;
+            }
+            out.flush();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static long probeContentLength(String urlStr) {
+        try {
+            HttpURLConnection up = (HttpURLConnection) new URL(urlStr).openConnection();
+            up.setConnectTimeout(8000);
+            up.setReadTimeout(8000);
+            up.setRequestProperty("User-Agent", IOS_USER_AGENT);
+            up.setRequestProperty("Range", "bytes=0-1");
+            int code = up.getResponseCode();
+            String cr = up.getHeaderField("Content-Range");
+            up.disconnect();
+            if (code == 206 && cr != null && cr.contains("/")) {
+                return Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1).trim());
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
     }
 
     private JSONObject ytmPost(String endpoint, JSONObject extra) throws Exception {

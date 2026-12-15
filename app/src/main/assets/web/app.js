@@ -1711,7 +1711,11 @@
       els.ytmStatus.textContent = res.error || "Nenhuma faixa encontrada.";
       return;
     }
-    const tracks = res.data.items;
+    const tracks = res.data.items.map((t) => ({
+      ...t,
+      coverUrl: t.coverUrl || res.data.coverUrl || item.coverUrl || "",
+      artist: t.artist || item.artist || "YouTube Music"
+    }));
     if (bridge && bridge.playYtmQueue) {
       bridge.playYtmQueue(JSON.stringify(tracks), 0, item.title || res.data.title || "YouTube Music");
       openTab("player");
