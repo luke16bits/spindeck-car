@@ -499,7 +499,11 @@
         els.backBar.classList.remove("hidden");
         els.detailTitle.textContent = a.title || "Álbum";
         const kindArg = a.kind || (a.playlistId ? "playlist" : "album");
-        loadSource(a._kind, "collection", a.id || a.playlistId, kindArg, false, a.title || "Álbum");
+        if (a._kind === "tidal" || a._kind === "spotify") {
+          loadSource(a._kind, "collection", kindArg, a.id || a.playlistId, false, a.title || "Álbum");
+        } else {
+          loadSource(a._kind, "collection", a.id || a.playlistId, a.title || "", false, a.title || "Álbum");
+        }
       }
 
       function renderTrackList(tracks, source, albumTitle, localAlbumId = "") {
