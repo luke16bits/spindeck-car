@@ -623,12 +623,13 @@ public class LocalPlaybackService extends Service {
     }
 
     private void applyPlaybackParams(MediaPlayer mp) {
+        if (Build.VERSION.SDK_INT < 23) return;
         try {
             PlaybackParams pp = mp.getPlaybackParams();
             pp.setSpeed(pitchFactor);
             pp.setPitch(pitchFactor);
             mp.setPlaybackParams(pp);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 

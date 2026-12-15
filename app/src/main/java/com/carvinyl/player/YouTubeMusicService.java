@@ -184,19 +184,23 @@ public class YouTubeMusicService {
         JSONObject root = ytmPost("browse", new JSONObject().put("browseId", browseId));
         String headerTitle = extractHeaderTitle(root);
         String headerArt = extractHeaderArt(root);
-        String headerArtist = extractHeaderSubtitle(root);
+        String headerArtist = extractHeaderArtist(root);
+        String headerArtistId = extractHeaderArtistId(root);
         String albumTitle = !headerTitle.isEmpty() ? headerTitle : (fallbackTitle != null ? fallbackTitle : "YouTube Music");
         JSONArray tracks = extractTracksFromBrowse(root, albumTitle);
         for (int i = 0; i < tracks.length(); i++) {
             JSONObject t = tracks.optJSONObject(i);
             if (t == null) continue;
             if (t.optString("coverUrl").isEmpty() && !headerArt.isEmpty()) t.put("coverUrl", headerArt);
-            if (t.optString("artist").isEmpty() && !headerArtist.isEmpty()) t.put("artist", headerArtist);
+            if (t.optString("artist").isEmpty()) t.put("artist", !headerArtist.isEmpty() ? headerArtist : "YouTube Music");
+            if (t.optString("artistId").isEmpty() && !headerArtistId.isEmpty()) t.put("artistId", headerArtistId);
             if (t.optString("album").isEmpty()) t.put("album", albumTitle);
         }
         JSONObject out = new JSONObject();
         out.put("items", tracks);
         out.put("title", albumTitle);
+        out.put("artist", headerArtist);
+        out.put("artistId", headerArtistId);
         out.put("coverUrl", headerArt);
         return out;
     }
@@ -737,7 +741,7 @@ public class YouTubeMusicService {
             try {
                 track.put("ytmVideoId", videoId);
                 track.put("title", title);
-                track.put("artist", artist.isEmpty() ? "YouTube Music" : artist);
+                track.put("artist", artist);
                 track.put("artistId", artistId);
                 track.put("album", album.isEmpty() ? "YouTube Music" : album);
                 track.put("albumId", albumId);
@@ -877,13 +881,39 @@ public class YouTubeMusicService {
         return "";
     }
 
-    private static String extractHeaderSubtitle(JSONObject root) {
+    private static String extractHeaderArtist(JSONObject root) {
         List<JSONObject> headers = new ArrayList<>();
         collectByKey(root, "musicResponsiveHeaderRenderer", headers);
         collectByKey(root, "musicDetailHeaderRenderer", headers);
         for (JSONObject h : headers) {
-            String t = extractRunsText(h.optJSONObject("subtitle"));
-            if (!t.isEmpty()) return t;
+            String strap = extractRunsText(h.optJSONObject("straplineTextOne"));
+            if (!strap.isEmpty()) return strap;
+            JSONObject sub = h.optJSONObject("subtitle");
+            if (sub != null && sub.optJSONArray("runs") != null) {
+                JSONArray runs = sub.optJSONArray("runs");
+                for (int i = 0; i < runs.length(); i++) {
+                    JSONObject r = runs.optJSONObject(i);
+                    if (r == null) continue;
+                    String txt = r.optString("text", "").trim();
+                    if (txt.isEmpty() || "•".equals(txt) || "·".equals(txt) || "Álbum".equalsIgnoreCase(txt)
+                            || "Single".equalsIgnoreCase(txt) || "EP".equalsIgnoreCase(txt) || txt.matches("\\d{4}")) continue;
+                    return txt;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String extractHeaderArtistId(JSONObject root) {
+        List<JSONObject> headers = new ArrayList<>();
+        collectByKey(root, "musicResponsiveHeaderRenderer", headers);
+        collectByKey(root, "musicDetailHeaderRenderer", headers);
+        for (JSONObject h : headers) {
+            JSONObject strap = h.optJSONObject("straplineTextOne");
+            if (strap != null && strap.optJSONArray("runs") != null && strap.optJSONArray("runs").length() > 0) {
+                String bId = optPathString(strap.optJSONArray("runs").optJSONObject(0), "navigationEndpoint", "browseEndpoint", "browseId");
+                if (bId.startsWith("UC")) return bId;
+            }
         }
         return "";
     }

@@ -1711,11 +1711,13 @@
       els.ytmStatus.textContent = res.error || "Nenhuma faixa encontrada.";
       return;
     }
-    const tracks = res.data.items.map((t) => ({
-      ...t,
-      coverUrl: t.coverUrl || res.data.coverUrl || item.coverUrl || "",
-      artist: t.artist || item.artist || "YouTube Music"
-    }));
+      const resData = res.data;
+      const tracks = resData.items.map((t) => ({
+        ...t,
+        coverUrl: t.coverUrl || resData.coverUrl || item.coverUrl || "",
+        artist: (t.artist && t.artist !== "YouTube Music") ? t.artist : (resData.artist || item.artist || "YouTube Music"),
+        artistId: t.artistId || resData.artistId || ""
+      }));
     if (bridge && bridge.playYtmQueue) {
       bridge.playYtmQueue(JSON.stringify(tracks), 0, item.title || res.data.title || "YouTube Music");
       openTab("player");
@@ -2981,7 +2983,7 @@
         card.className = "album-card";
         card.tabIndex = 0;
         const first = group.albums[0];
-        let coverSrc = first.isTidal ? (first.coverUrl || "") : (first.hasCover && bridge ? bridge.getAlbumCover(first.id) : "");
+        let coverSrc = (first.isTidal || first.isYtm) ? (first.coverUrl || "") : (first.hasCover && bridge ? bridge.getAlbumCover(first.id) : "");
         card.innerHTML = `<div class="album-cover">${coverSrc ? `<img src="${coverSrc}" />` : "ARTISTA"}<span class="tidal-kind-badge artist">ARTISTA</span></div><div class="album-name">${escapeHtml(group.name)}</div><div class="album-sub">${group.albums.length} ${group.albums.length === 1 ? "álbum na Estante" : "álbuns na Estante"}</div>`;
         const openGrp = () => {
           shelfSelectedArtist = group.name;
@@ -3023,7 +3025,7 @@
     });
 
     filtered.forEach((album) => {
-      const isActive = !album.isTidal && activeAlbumId && album.id === activeAlbumId;
+      const isActive = !album.isTidal && !album.isYtm && activeAlbumId && album.id === activeAlbumId;
       const card = document.createElement("div");
       card.className = "album-card" + (isActive ? " playing-album" : "");
       card.tabIndex = 0;
@@ -3036,17 +3038,17 @@
 
       const cov = document.createElement("div");
       cov.className = "album-cover";
-      if (album.isTidal) {
+      if (album.isTidal || album.isYtm) {
         if (album.coverUrl) {
           const img = document.createElement("img");
           img.src = album.coverUrl;
           cov.appendChild(img);
         } else {
-          cov.textContent = "TIDAL";
+          cov.textContent = album.isYtm ? "YT MUSIC" : "TIDAL";
         }
         const badge = document.createElement("span");
         badge.className = "tidal-kind-badge";
-        badge.textContent = "TIDAL";
+        badge.textContent = album.isYtm ? "YT MUSIC" : "TIDAL";
         cov.appendChild(badge);
       } else if (album.hasCover && bridge) {
         const dataUrl = bridge.getAlbumCover(album.id);

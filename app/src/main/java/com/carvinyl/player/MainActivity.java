@@ -724,10 +724,13 @@ public class MainActivity extends Activity {
         public void playYtmQueueAt(String tracksJson, int startIndex, double seekSeconds, String albumTitle) {
             try {
                 JSONArray tracks = new JSONArray(tracksJson);
+                String firstArtist = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("artist", "YouTube Music")
+                        : "YouTube Music";
                 JSONObject album = new JSONObject();
                 album.put("id", "ytm-queue");
                 album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : "YT Music");
-                album.put("artist", "YouTube Music");
+                album.put("artist", firstArtist);
                 album.put("tracks", tracks);
                 String firstArt = tracks.length() > 0 && tracks.optJSONObject(0) != null
                         ? tracks.optJSONObject(0).optString("coverUrl", tracks.optJSONObject(0).optString("artworkUrl", ""))
