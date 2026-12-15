@@ -121,14 +121,28 @@
     btnTidalSearchClear: document.getElementById("btnTidalSearchClear"),
     btnQuickTidal: document.getElementById("btnQuickTidal"),
     btnQuickYtm: document.getElementById("btnQuickYtm"),
+    btnQuickSpotify: document.getElementById("btnQuickSpotify"),
     railTidalBtn: document.getElementById("railTidalBtn"),
     railYtmBtn: document.getElementById("railYtmBtn"),
+    railSpotifyBtn: document.getElementById("railSpotifyBtn"),
     btnSettingsTidal: document.getElementById("btnSettingsTidal"),
     btnSettingsTidalSignOut: document.getElementById("btnSettingsTidalSignOut"),
     btnSettingsYtmGuest: document.getElementById("btnSettingsYtmGuest"),
     btnSettingsYtmLogin: document.getElementById("btnSettingsYtmLogin"),
     btnSettingsYtmSignOut: document.getElementById("btnSettingsYtmSignOut"),
     ytmSettingsStatus: document.getElementById("ytmSettingsStatus"),
+    btnSettingsSpotify: document.getElementById("btnSettingsSpotify"),
+    btnSettingsSpotifySignOut: document.getElementById("btnSettingsSpotifySignOut"),
+    spotifySettingsStatus: document.getElementById("spotifySettingsStatus"),
+    spotifyBrowseBox: document.getElementById("spotifyBrowseBox"),
+    spotifyArtistHeader: document.getElementById("spotifyArtistHeader"),
+    spotifyArtistPic: document.getElementById("spotifyArtistPic"),
+    spotifyArtistName: document.getElementById("spotifyArtistName"),
+    spotifyArtistSub: document.getElementById("spotifyArtistSub"),
+    spotifyStatus: document.getElementById("spotifyStatus"),
+    spotifyContentGrid: document.getElementById("spotifyContentGrid"),
+    spotifySearchInput: document.getElementById("spotifySearchInput"),
+    btnSpotifySearchClear: document.getElementById("btnSpotifySearchClear"),
     ytmBrowseBox: document.getElementById("ytmBrowseBox"),
     ytmArtistHeader: document.getElementById("ytmArtistHeader"),
     ytmArtistPic: document.getElementById("ytmArtistPic"),
@@ -161,6 +175,12 @@
   let ytmCallbacks = new Map();
   let ytmReqSeq = 0;
   let lastYtmNonArtistState = null;
+
+  let spotifyAccount = { signedIn: false, displayName: "", product: "free" };
+  let spotifyTab = "favorites";
+  let spotifyCallbacks = new Map();
+  let spotifyReqSeq = 0;
+  let lastSpotifyNonArtistState = null;
 
   let isSeeking = false;
   let deckLyricsOpen = false;
@@ -247,6 +267,8 @@
       loadTidalTab(tidalTab);
     } else if (tabName === "ytm" && ytmAccount.active && els.ytmContentGrid && els.ytmContentGrid.children.length === 0) {
       loadYtmTab(ytmTab);
+    } else if (tabName === "spotify" && spotifyAccount.signedIn && els.spotifyContentGrid && els.spotifyContentGrid.children.length === 0) {
+      loadSpotifyTab(spotifyTab);
     } else if (tabName === "library") {
       if (libraryDirty) renderLibrary();
     } else if (tabName === "lyrics") {
@@ -266,6 +288,7 @@
   if (btnQuickLibrary) btnQuickLibrary.addEventListener("click", () => openTab("library"));
   if (els.btnQuickTidal) els.btnQuickTidal.addEventListener("click", () => openTab("tidal"));
   if (els.btnQuickYtm) els.btnQuickYtm.addEventListener("click", () => openTab("ytm"));
+  if (els.btnQuickSpotify) els.btnQuickSpotify.addEventListener("click", () => openTab("spotify"));
   if (els.btnSettingsTidal) {
     els.btnSettingsTidal.addEventListener("click", () => {
       if (tidalAccount.signedIn) openTab("tidal");
@@ -1799,6 +1822,274 @@
     else if (artists.length > 0) renderYtmCollections(artists, "artist");
   }
 
+  // --- Built-in Spotify (OAuth PKCE + Catalog/Estante) ---
+  function fetchSpotify(action, arg1, arg2) {
+    return new Promise((resolve) => {
+      if (!bridge || !bridge.fetchSpotify) return resolve({ ok: false, error: "Bridge indisponível" });
+      const id = "s_" + (++spotifyReqSeq);
+      spotifyCallbacks.set(id, resolve);
+      bridge.fetchSpotify(id, action, arg1 || "", arg2 || "");
+    });
+  }
+
+  window.__onSpinDeckSpotifyData = function (reqId, ok, dataOrErr) {
+    const fn = spotifyCallbacks.get(reqId);
+    if (fn) {
+      spotifyCallbacks.delete(reqId);
+      if (ok) fn({ ok: true, data: dataOrErr || {} });
+      else fn({ ok: false, error: dataOrErr || "Erro no Spotify" });
+    }
+  };
+
+  window.__onSpinDeckSpotifyStatus = function (status) {
+    spotifyAccount = status || { signedIn: false, displayName: "", product: "free" };
+    const signed = !!spotifyAccount.signedIn;
+    if (els.railSpotifyBtn) els.railSpotifyBtn.classList.toggle("hidden", !signed);
+    if (els.btnQuickSpotify) els.btnQuickSpotify.classList.toggle("hidden", !signed);
+    if (els.btnSettingsSpotifySignOut) els.btnSettingsSpotifySignOut.classList.toggle("hidden", !signed);
+    if (els.btnSettingsSpotify) els.btnSettingsSpotify.textContent = signed ? "Abrir Spotify" : "Conectar Spotify";
+    if (els.spotifySettingsStatus) {
+      els.spotifySettingsStatus.textContent = signed
+        ? "Conectado" + (spotifyAccount.displayName ? " como " + spotifyAccount.displayName : "") + " (visível no menu)"
+        : "Desconectado (oculto do menu)";
+    }
+    if (signed && document.getElementById("tab-spotify") && document.getElementById("tab-spotify").classList.contains("active")) {
+      loadSpotifyTab(spotifyTab);
+    }
+  };
+
+  window.__onSpinDeckSpotifyAuth = function (res) {
+    if (res && res.ok) {
+      showDeckToast("Spotify conectado!");
+      if (els.spotifyContentGrid) els.spotifyContentGrid.innerHTML = "";
+      openTab("spotify");
+    } else {
+      showDeckToast((res && res.error) || "Falha ao conectar Spotify.");
+    }
+  };
+
+  if (els.btnSettingsSpotify) {
+    els.btnSettingsSpotify.addEventListener("click", () => {
+      if (spotifyAccount.signedIn) openTab("spotify");
+      else if (bridge && bridge.loginSpotify) bridge.loginSpotify();
+    });
+  }
+  if (els.btnSettingsSpotifySignOut) {
+    els.btnSettingsSpotifySignOut.addEventListener("click", () => {
+      if (bridge && bridge.logoutSpotify) bridge.logoutSpotify();
+      if (els.spotifyContentGrid) els.spotifyContentGrid.innerHTML = "";
+      if (document.getElementById("tab-spotify").classList.contains("active")) openTab("settings");
+    });
+  }
+
+  function updateSpotifySearchClearBtn() {
+    if (!els.btnSpotifySearchClear || !els.spotifySearchInput) return;
+    els.btnSpotifySearchClear.classList.toggle("hidden", els.spotifySearchInput.value.trim().length === 0);
+  }
+  function clearSpotifySearchToAlbums() {
+    if (els.spotifySearchInput) els.spotifySearchInput.value = "";
+    updateSpotifySearchClearBtn();
+    spotifyTab = "albums";
+    document.querySelectorAll(".subtab-btn[data-spotify-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.spotifyTab === "albums");
+    });
+    loadSpotifyTab("albums");
+  }
+  document.querySelectorAll(".subtab-btn[data-spotify-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      spotifyTab = btn.dataset.spotifyTab;
+      if (els.spotifySearchInput) els.spotifySearchInput.value = "";
+      updateSpotifySearchClearBtn();
+      document.querySelectorAll(".subtab-btn[data-spotify-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadSpotifyTab(spotifyTab);
+    });
+  });
+  const btnSpotifySearch = document.getElementById("btnSpotifySearch");
+  if (btnSpotifySearch) {
+    btnSpotifySearch.addEventListener("click", () => {
+      const q = els.spotifySearchInput.value.trim();
+      if (q) runSpotifySearch(q);
+      else clearSpotifySearchToAlbums();
+    });
+  }
+  if (els.spotifySearchInput) {
+    els.spotifySearchInput.addEventListener("input", updateSpotifySearchClearBtn);
+    els.spotifySearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const q = els.spotifySearchInput.value.trim();
+        if (q) runSpotifySearch(q);
+        else clearSpotifySearchToAlbums();
+      }
+    });
+  }
+  if (els.btnSpotifySearchClear) els.btnSpotifySearchClear.addEventListener("click", clearSpotifySearchToAlbums);
+  const btnSpotifyArtistBack = document.getElementById("btnSpotifyArtistBack");
+  if (btnSpotifyArtistBack) {
+    btnSpotifyArtistBack.addEventListener("click", () => {
+      if (els.spotifyArtistHeader) els.spotifyArtistHeader.classList.add("hidden");
+      if (lastSpotifyNonArtistState && lastSpotifyNonArtistState.query) runSpotifySearch(lastSpotifyNonArtistState.query);
+      else loadSpotifyTab(spotifyTab);
+    });
+  }
+
+  function renderSpotifyTracks(tracks, label) {
+    els.spotifyContentGrid.className = "tidal-content grid";
+    els.spotifyContentGrid.innerHTML = "";
+    tracks.forEach((tr, idx) => {
+      const card = document.createElement("div");
+      card.className = "album-card media-card";
+      card.tabIndex = 0;
+      const img = document.createElement("img");
+      img.className = "album-cover";
+      img.src = tr.coverUrl || "";
+      img.alt = tr.title || "";
+      const info = document.createElement("div");
+      info.className = "album-info";
+      const tEl = document.createElement("div");
+      tEl.className = "album-title";
+      tEl.textContent = tr.title || "Faixa";
+      const sEl = document.createElement("div");
+      sEl.className = "album-sub";
+      sEl.textContent = tr.artist || "";
+      info.appendChild(tEl);
+      info.appendChild(sEl);
+      card.appendChild(img);
+      card.appendChild(info);
+      const playIt = () => {
+        if (bridge && bridge.playSpotifyQueue) {
+          bridge.playSpotifyQueue(JSON.stringify(tracks), idx, label || tr.album || "Spotify");
+          openTab("player");
+        }
+      };
+      card.addEventListener("click", playIt);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " " || e.keyCode === 23) { e.preventDefault(); playIt(); }
+      });
+      els.spotifyContentGrid.appendChild(card);
+    });
+  }
+
+  function renderSpotifyCollections(items, kind) {
+    els.spotifyContentGrid.className = "tidal-content grid";
+    els.spotifyContentGrid.innerHTML = "";
+    items.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "album-card media-card";
+      card.tabIndex = 0;
+      const img = document.createElement("img");
+      img.className = "album-cover" + (kind === "artist" ? " round-art" : "");
+      img.src = item.coverUrl || item.picture || "";
+      img.alt = item.title || item.name || "";
+      const info = document.createElement("div");
+      info.className = "album-info";
+      const tEl = document.createElement("div");
+      tEl.className = "album-title";
+      tEl.textContent = item.title || item.name || "Sem título";
+      const sEl = document.createElement("div");
+      sEl.className = "album-sub";
+      sEl.textContent = kind === "artist" ? "Artista · Spotify" : (item.artist || "Spotify");
+      info.appendChild(tEl);
+      info.appendChild(sEl);
+      card.appendChild(img);
+      card.appendChild(info);
+      const openIt = () => {
+        if (kind === "artist") openSpotifyArtist(item.id, item.name);
+        else openSpotifyCollection(kind, item);
+      };
+      card.addEventListener("click", openIt);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " " || e.keyCode === 23) { e.preventDefault(); openIt(); }
+      });
+      els.spotifyContentGrid.appendChild(card);
+    });
+  }
+
+  async function openSpotifyCollection(kind, item) {
+    if (!item || !item.id) return;
+    els.spotifyStatus.textContent = "Abrindo " + (item.title || "coleção") + "...";
+    const res = await fetchSpotify("collection", kind === "playlist" ? "playlist" : "album", item.id);
+    if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
+      els.spotifyStatus.textContent = res.error || "Nenhuma faixa encontrada.";
+      return;
+    }
+    const resData = res.data;
+    const tracks = resData.items.map((t) => ({
+      ...t,
+      coverUrl: t.coverUrl || resData.coverUrl || item.coverUrl || "",
+      artist: t.artist || resData.artist || item.artist || "Spotify"
+    }));
+    if (bridge && bridge.playSpotifyQueue) {
+      bridge.playSpotifyQueue(JSON.stringify(tracks), 0, item.title || resData.title || "Spotify");
+      openTab("player");
+    }
+  }
+
+  async function openSpotifyArtist(artistId, name) {
+    els.spotifyStatus.textContent = "Carregando " + (name || "artista") + "...";
+    const res = await fetchSpotify("artist_albums", artistId || "", name || "");
+    if (!res.ok || !res.data) {
+      els.spotifyStatus.textContent = res.error || "Erro ao carregar artista.";
+      return;
+    }
+    const d = res.data;
+    if (els.spotifyArtistHeader) {
+      els.spotifyArtistHeader.classList.remove("hidden");
+      if (els.spotifyArtistPic) els.spotifyArtistPic.src = d.picture || "";
+      if (els.spotifyArtistName) els.spotifyArtistName.textContent = d.name || name || "Artista";
+      if (els.spotifyArtistSub) els.spotifyArtistSub.textContent = "Spotify";
+    }
+    const albums = Array.isArray(d.albums) ? d.albums : [];
+    els.spotifyStatus.textContent = albums.length + " lançamentos encontrados";
+    renderSpotifyCollections(albums, "album");
+  }
+
+  async function loadSpotifyTab(tab) {
+    if (!spotifyAccount.signedIn) return;
+    if (els.spotifyArtistHeader) els.spotifyArtistHeader.classList.add("hidden");
+    lastSpotifyNonArtistState = { tab };
+    els.spotifyStatus.textContent = "Carregando Spotify...";
+    els.spotifyContentGrid.innerHTML = "";
+    const res = await fetchSpotify(tab);
+    if (!res.ok || !res.data) {
+      els.spotifyStatus.textContent = res.error || "Erro ao carregar Spotify.";
+      return;
+    }
+    const items = Array.isArray(res.data.items) ? res.data.items : [];
+    if (items.length === 0) {
+      els.spotifyStatus.textContent = "Nenhum item encontrado nesta seção.";
+      return;
+    }
+    if (tab === "favorites") {
+      els.spotifyStatus.textContent = items.length + " músicas curtidas";
+      renderSpotifyTracks(items, "Curtidas Spotify");
+    } else if (tab === "artists") {
+      els.spotifyStatus.textContent = items.length + " artistas";
+      renderSpotifyCollections(items, "artist");
+    } else {
+      els.spotifyStatus.textContent = items.length + (tab === "playlists" ? " playlists" : " álbuns");
+      renderSpotifyCollections(items, tab === "playlists" ? "playlist" : "album");
+    }
+  }
+
+  async function runSpotifySearch(query) {
+    if (els.spotifyArtistHeader) els.spotifyArtistHeader.classList.add("hidden");
+    lastSpotifyNonArtistState = { query };
+    els.spotifyStatus.textContent = 'Buscando "' + query + '" no Spotify...';
+    els.spotifyContentGrid.innerHTML = "";
+    const res = await fetchSpotify("search", query);
+    if (!res.ok || !res.data) {
+      els.spotifyStatus.textContent = res.error || "Erro na busca.";
+      return;
+    }
+    const albums = Array.isArray(res.data.albums) ? res.data.albums : [];
+    const tracks = Array.isArray(res.data.tracks) ? res.data.tracks : [];
+    const artists = Array.isArray(res.data.artists) ? res.data.artists : [];
+    els.spotifyStatus.textContent = (albums.length + tracks.length + artists.length) + ' resultados para "' + query + '"';
+    if (albums.length > 0) renderSpotifyCollections(albums, "album");
+    else if (tracks.length > 0) renderSpotifyTracks(tracks, "Busca: " + query);
+    else if (artists.length > 0) renderSpotifyCollections(artists, "artist");
+  }
+
   function updateTidalSearchClearBtn() {
     if (!els.btnTidalSearchClear) return;
     const hasVal = els.tidalSearchInput.value.trim().length > 0;
@@ -1859,17 +2150,19 @@
   function buildTrackTidalAlbumObj(track) {
     if (!track) return null;
     const hasTidal = !!(track.tidalAlbumId || track.tidalTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].tidalTrackId));
+    const hasSpotify = !!(track.sourceName === "Spotify" || track.spotifyTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].spotifyTrackId));
     const hasYtm = !!(track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId));
-    if (!hasTidal && !hasYtm) return null;
-    const prefix = hasYtm && !hasTidal ? "ytm-" : "tidal-";
+    if (!hasTidal && !hasYtm && !hasSpotify) return null;
+    const prefix = hasSpotify ? "spotify-" : (hasYtm && !hasTidal ? "ytm-" : "tidal-");
     const albId = track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId) || (prefix + (track.album || track.title || "col").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
     return {
       id: String(albId),
       isTidal: hasTidal,
-      isYtm: hasYtm && !hasTidal,
+      isSpotify: hasSpotify && !hasTidal,
+      isYtm: hasYtm && !hasTidal && !hasSpotify,
       hasAlbumId: !!(track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId)),
-      title: track.album || track.title || (hasYtm ? "YouTube Music" : "Álbum TIDAL"),
-      artist: track.artist || (hasYtm ? "YouTube Music" : "TIDAL"),
+      title: track.album || track.title || (hasSpotify ? "Spotify" : (hasYtm ? "YouTube Music" : "Álbum TIDAL")),
+      artist: track.artist || (hasSpotify ? "Spotify" : (hasYtm ? "YouTube Music" : "TIDAL")),
       artistId: track.artistId || (track.tracks && track.tracks[0] && track.tracks[0].artistId) || "",
       coverUrl: track.artworkUrl || (track.tracks && track.tracks[0] && track.tracks[0].coverUrl) || "",
       trackCount: Array.isArray(track.tracks) ? track.tracks.length : 1,
@@ -1888,7 +2181,8 @@
     } else {
       tidalShelfAlbums.unshift({
         id: String(albObj.id),
-        isTidal: !albObj.isYtm,
+        isTidal: !albObj.isYtm && !albObj.isSpotify,
+        isSpotify: !!albObj.isSpotify,
         isYtm: !!albObj.isYtm,
         hasAlbumId: albObj.hasAlbumId !== false,
         title: albObj.title || "Álbum",
@@ -2409,6 +2703,8 @@
       const targetTrack = track.tracks[targetIdx];
       if (targetTrack && targetTrack.tidalTrackId) {
         bridge.playTidalQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "TIDAL");
+      } else if (targetTrack && targetTrack.spotifyTrackId && bridge.playSpotifyQueueAt) {
+        bridge.playSpotifyQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "Spotify");
       } else if (targetTrack && targetTrack.ytmVideoId) {
         bridge.playYtmQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "YT Music");
       } else if (track.albumId) {
@@ -2557,6 +2853,8 @@
         const nextItem = tgt.tracks[tgt.trackIndex];
         if (nextItem && nextItem.tidalTrackId) {
           bridge.playTidalQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "TIDAL");
+        } else if (nextItem && nextItem.spotifyTrackId && bridge.playSpotifyQueueAt) {
+          bridge.playSpotifyQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "Spotify");
         } else if (nextItem && nextItem.ytmVideoId) {
           bridge.playYtmQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "YT Music");
         } else if (tgt.track && tgt.track.albumId) {
@@ -2605,7 +2903,8 @@
       }
     }
     const isYtmTrack = !!(track && (track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId)));
-    const canArtist = !!(track && (track.artist || track.artistId) && ((isYtmTrack && ytmAccount.active) || (!isYtmTrack && tidalAccount && tidalAccount.signedIn)));
+    const isSpotifyTrack = !!(track && (track.sourceName === "Spotify" || track.spotifyTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].spotifyTrackId)));
+    const canArtist = !!(track && (track.artist || track.artistId) && ((isSpotifyTrack && spotifyAccount.signedIn) || (isYtmTrack && ytmAccount.active) || (!isYtmTrack && !isSpotifyTrack && tidalAccount && tidalAccount.signedIn)));
     if (els.btnDeckArtist) {
       els.btnDeckArtist.classList.toggle("hidden", !canArtist);
     }
@@ -2623,6 +2922,12 @@
   function triggerCurrentArtistView() {
     const track = currentState && currentState.track ? currentState.track : null;
     if (!track || (!track.artist && !track.artistId)) return;
+    const isSpotifyTrack = !!(track.sourceName === "Spotify" || track.spotifyTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].spotifyTrackId));
+    if (isSpotifyTrack && spotifyAccount.signedIn) {
+      openTab("spotify");
+      if (track.artistId || track.artist) openSpotifyArtist(track.artistId || "", track.artist || "");
+      return;
+    }
     const isYtmTrack = !!(track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId));
     if (isYtmTrack && ytmAccount.active) {
       openTab("ytm");
@@ -2919,6 +3224,7 @@
       btn.addEventListener("click", () => {
         if (bridge) {
           if (t.tidalTrackId) bridge.playTidalQueue(JSON.stringify(track.tracks), idx, track.album);
+          else if (t.spotifyTrackId && bridge.playSpotifyQueue) bridge.playSpotifyQueue(JSON.stringify(track.tracks), idx, track.album);
           else if (t.ytmVideoId) bridge.playYtmQueue(JSON.stringify(track.tracks), idx, track.album);
           else bridge.playLocalAlbum(track.albumId, idx);
         }
@@ -2950,7 +3256,7 @@
     libraryDirty = false;
     updateLibrarySummary();
     const localAlbums = (Array.isArray(currentLibrary.albums) ? currentLibrary.albums : []).map((a) => ({ ...a, isTidal: false }));
-    const savedTidal = tidalShelfAlbums.map((a) => ({ ...a, isTidal: !a.isYtm }));
+    const savedTidal = tidalShelfAlbums.map((a) => ({ ...a, isTidal: !a.isYtm && !a.isSpotify }));
     let combined = shelfFilter === "local"
       ? localAlbums
       : (shelfFilter === "tidal" ? savedTidal : localAlbums.concat(savedTidal));
@@ -2983,7 +3289,7 @@
         card.className = "album-card";
         card.tabIndex = 0;
         const first = group.albums[0];
-        let coverSrc = (first.isTidal || first.isYtm) ? (first.coverUrl || "") : (first.hasCover && bridge ? bridge.getAlbumCover(first.id) : "");
+        let coverSrc = (first.isTidal || first.isYtm || first.isSpotify) ? (first.coverUrl || "") : (first.hasCover && bridge ? bridge.getAlbumCover(first.id) : "");
         card.innerHTML = `<div class="album-cover">${coverSrc ? `<img src="${coverSrc}" />` : "ARTISTA"}<span class="tidal-kind-badge artist">ARTISTA</span></div><div class="album-name">${escapeHtml(group.name)}</div><div class="album-sub">${group.albums.length} ${group.albums.length === 1 ? "álbum na Estante" : "álbuns na Estante"}</div>`;
         const openGrp = () => {
           shelfSelectedArtist = group.name;
@@ -3025,7 +3331,7 @@
     });
 
     filtered.forEach((album) => {
-      const isActive = !album.isTidal && !album.isYtm && activeAlbumId && album.id === activeAlbumId;
+      const isActive = !album.isTidal && !album.isYtm && !album.isSpotify && activeAlbumId && album.id === activeAlbumId;
       const card = document.createElement("div");
       card.className = "album-card" + (isActive ? " playing-album" : "");
       card.tabIndex = 0;
@@ -3038,17 +3344,17 @@
 
       const cov = document.createElement("div");
       cov.className = "album-cover";
-      if (album.isTidal || album.isYtm) {
+      if (album.isTidal || album.isYtm || album.isSpotify) {
         if (album.coverUrl) {
           const img = document.createElement("img");
           img.src = album.coverUrl;
           cov.appendChild(img);
         } else {
-          cov.textContent = album.isYtm ? "YT MUSIC" : "TIDAL";
+          cov.textContent = album.isSpotify ? "SPOTIFY" : (album.isYtm ? "YT MUSIC" : "TIDAL");
         }
         const badge = document.createElement("span");
         badge.className = "tidal-kind-badge";
-        badge.textContent = album.isYtm ? "YT MUSIC" : "TIDAL";
+        badge.textContent = album.isSpotify ? "SPOTIFY" : (album.isYtm ? "YT MUSIC" : "TIDAL");
         cov.appendChild(badge);
       } else if (album.hasCover && bridge) {
         const dataUrl = bridge.getAlbumCover(album.id);
@@ -3087,7 +3393,12 @@
       card.appendChild(sub);
 
       const playAlbum = () => {
-        if (album.isYtm) {
+        if (album.isSpotify) {
+          if (Array.isArray(album.tracks) && album.tracks.length > 0 && bridge && bridge.playSpotifyQueue) {
+            bridge.playSpotifyQueue(JSON.stringify(album.tracks), 0, album.title);
+            openTab("player");
+          }
+        } else if (album.isYtm) {
           if (Array.isArray(album.tracks) && album.tracks.length > 0 && bridge && bridge.playYtmQueue) {
             bridge.playYtmQueue(JSON.stringify(album.tracks), 0, album.title);
             openTab("player");
@@ -3110,7 +3421,7 @@
         if (album.artist && tidalAccount && tidalAccount.signedIn && !album.isYtm) {
           acts.push({ label: `👤 Ver álbuns de ${album.artist} no TIDAL`, onClick: () => openTidalArtistPage(album.artistId || "", album.artist) });
         }
-        if (album.isTidal || album.isYtm) {
+        if (album.isTidal || album.isYtm || album.isSpotify) {
           acts.push({ label: "🗑 Remover da Estante", onClick: () => toggleTidalShelfAlbum(album) });
         }
         openActionSheet(album.title || album.folderName, album.artist || "", acts);
@@ -3218,7 +3529,7 @@
 
   function updateActiveLyricLine(posSec) {
     if (parsedLrc.length === 0) return;
-    const isStreaming = currentState && currentState.track && (currentState.track.tidalTrackId || currentState.track.ytmVideoId || currentState.track.sourceName === "TIDAL" || currentState.track.sourceName === "YT Music");
+    const isStreaming = currentState && currentState.track && (currentState.track.tidalTrackId || currentState.track.ytmVideoId || currentState.track.spotifyTrackId || currentState.track.sourceName === "TIDAL" || currentState.track.sourceName === "YT Music" || currentState.track.sourceName === "Spotify");
     const baseOffset = isStreaming ? 1.0 : 0.3;
     const effPos = posSec + baseOffset + lyricsSyncOffset;
     let activeIdx = -1;
@@ -3723,6 +4034,7 @@
       }
       window.__onSpinDeckTidalStatus(JSON.parse(bridge.getTidalStatus()));
       if (bridge.getYtmStatus) window.__onSpinDeckYtmStatus(JSON.parse(bridge.getYtmStatus()));
+      if (bridge.getSpotifyStatus) window.__onSpinDeckSpotifyStatus(JSON.parse(bridge.getSpotifyStatus()));
       applyState(JSON.parse(bridge.getState()));
       currentLibrary = JSON.parse(bridge.getLibrary());
       libraryDirty = true;

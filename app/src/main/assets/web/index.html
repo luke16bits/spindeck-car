@@ -42,6 +42,15 @@
         </svg>
         <span>YT Music</span>
       </button>
+      <button id="railSpotifyBtn" class="rail-btn hidden" data-tab="spotify">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9.5"/>
+          <path d="M7.5 10.2c2.9-.8 6.4-.6 9.1.7"/>
+          <path d="M8.3 13c2.4-.6 5.2-.4 7.4.6"/>
+          <path d="M9.1 15.6c1.8-.4 3.9-.3 5.6.5"/>
+        </svg>
+        <span>Spotify</span>
+      </button>
       <button class="rail-btn" data-tab="library">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
           <rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>
@@ -128,6 +137,7 @@
           <div class="sleeve-actions">
             <button id="btnQuickTidal" class="pill-action accent hidden">TIDAL</button>
             <button id="btnQuickYtm" class="pill-action accent hidden">YT Music</button>
+            <button id="btnQuickSpotify" class="pill-action accent hidden">Spotify</button>
             <button id="btnDeckSaveShelf" class="pill-action hidden" title="Salvar ou remover álbum na Estante">+ Estante</button>
             <button id="btnDeckArtist" class="pill-action hidden" title="Ver álbuns do artista">Artista</button>
           </div>
@@ -484,6 +494,35 @@
         </div>
       </section>
 
+      <!-- TAB: BUILT-IN SPOTIFY -->
+      <section id="tab-spotify" class="tab-view tidal-view">
+        <div id="spotifyBrowseBox" class="tidal-browse-box">
+          <div class="tidal-toolbar">
+            <div class="tidal-subtabs">
+              <button class="subtab-btn active" data-spotify-tab="favorites">Curtidas</button>
+              <button class="subtab-btn" data-spotify-tab="albums">Álbuns</button>
+              <button class="subtab-btn" data-spotify-tab="playlists">Playlists</button>
+              <button class="subtab-btn" data-spotify-tab="artists">Artistas</button>
+            </div>
+            <div class="tidal-search-wrap">
+              <input id="spotifySearchInput" class="search-input" type="text" placeholder="Buscar no Spotify..." />
+              <button id="btnSpotifySearchClear" class="search-clear-btn hidden" title="Limpar busca">✕</button>
+            </div>
+            <button id="btnSpotifySearch" class="action-btn primary">Buscar</button>
+          </div>
+          <div id="spotifyArtistHeader" class="tidal-artist-header hidden">
+            <button id="btnSpotifyArtistBack" class="action-btn">← Voltar</button>
+            <img id="spotifyArtistPic" class="tidal-artist-pic" src="" alt="" />
+            <div class="tidal-artist-meta">
+              <h3 id="spotifyArtistName">Artista</h3>
+              <span id="spotifyArtistSub">Spotify</span>
+            </div>
+          </div>
+          <div id="spotifyStatus" class="library-status">Carregando...</div>
+          <div id="spotifyContentGrid" class="tidal-content grid"></div>
+        </div>
+      </section>
+
       <!-- TAB: LYRICS (Floating Vinyl + Synced Lyrics) -->
       <section id="tab-lyrics" class="tab-view lyrics-view">
         <div class="lyrics-layout">
@@ -692,6 +731,16 @@
               <button id="btnSettingsYtmSignOut" class="action-btn hidden">Desativar YT Music</button>
             </div>
             <div id="ytmSettingsStatus" class="status-note">Desativado (oculto do menu)</div>
+          </div>
+
+          <div class="setting-card">
+            <h3>Conta Spotify Integrada</h3>
+            <p>Conecte sua conta Spotify para exibir a logo no menu lateral e tocar suas curtidas, álbuns e playlists.</p>
+            <div class="setting-actions">
+              <button id="btnSettingsSpotify" class="action-btn primary">Conectar Spotify</button>
+              <button id="btnSettingsSpotifySignOut" class="action-btn hidden">Desconectar Spotify</button>
+            </div>
+            <div id="spotifySettingsStatus" class="status-note">Desconectado (oculto do menu)</div>
           </div>
 
           <div class="setting-card">

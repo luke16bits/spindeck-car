@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private LocalLibraryManager libraryManager;
     private TidalService tidalService;
     private YouTubeMusicService ytmService;
+    private SpotifyService spotifyService;
     private AudioManager audioManager;
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
         libraryManager = new LocalLibraryManager(this);
         tidalService = new TidalService(this);
         ytmService = new YouTubeMusicService(this);
+        spotifyService = new SpotifyService(this);
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF0B0A09);
@@ -92,6 +94,7 @@ public class MainActivity extends Activity {
                 pushCombinedState();
                 pushTidalStatus();
                 pushYtmStatus();
+                pushSpotifyStatus();
             }
         });
 
@@ -306,6 +309,13 @@ public class MainActivity extends Activity {
         webView.evaluateJavascript(js, null);
     }
 
+    private void pushSpotifyStatus() {
+        if (!pageLoaded || webView == null) return;
+        JSONObject status = spotifyService.getAccountStatus();
+        String js = "window.__onSpinDeckSpotifyStatus && window.__onSpinDeckSpotifyStatus(" + status.toString() + ");";
+        webView.evaluateJavascript(js, null);
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void showYtmLoginDialog() {
         final android.app.AlertDialog[] dialogRef = new android.app.AlertDialog[1];
@@ -460,7 +470,46 @@ public class MainActivity extends Activity {
         String url = intent.getData().toString();
         if (url.startsWith(TidalService.REDIRECT_URI)) {
             handleTidalCallback(url);
+        } else if (url.startsWith(SpotifyService.REDIRECT_URI)) {
+            handleSpotifyCallback(url);
         }
+    }
+
+    private void showSpotifyLoginBrowser() {
+        String authUrl = spotifyService.beginPkceUrl();
+        try {
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+            browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(browserIntent);
+        } catch (Exception e) {
+            runOnUiThread(() -> {
+                if (pageLoaded && webView != null) {
+                    webView.evaluateJavascript("window.__onSpinDeckSpotifyAuth && window.__onSpinDeckSpotifyAuth({ok:false,error:'Nenhum navegador encontrado para abrir o login.'});", null);
+                }
+            });
+        }
+    }
+
+    private void handleSpotifyCallback(String url) {
+        bgExecutor.execute(() -> {
+            JSONObject res = new JSONObject();
+            try {
+                spotifyService.completePkce(url);
+                res.put("ok", true);
+            } catch (Exception e) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", e.getMessage() != null ? e.getMessage() : "Erro no login Spotify");
+                } catch (Exception ignored) {
+                }
+            }
+            runOnUiThread(() -> {
+                pushSpotifyStatus();
+                if (pageLoaded && webView != null) {
+                    webView.evaluateJavascript("window.__onSpinDeckSpotifyAuth && window.__onSpinDeckSpotifyAuth(" + res.toString() + ");", null);
+                }
+            });
+        });
     }
 
     private void showTidalLoginBrowser() {
@@ -494,6 +543,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 pushTidalStatus();
                 pushYtmStatus();
+                pushSpotifyStatus();
                 if (pageLoaded && webView != null) {
                     webView.evaluateJavascript("window.__onSpinDeckTidalAuth && window.__onSpinDeckTidalAuth(" + res.toString() + ");", null);
                 }
@@ -737,6 +787,79 @@ public class MainActivity extends Activity {
                         : "";
                 long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
                 runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, firstArt, "YT Music"));
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String getSpotifyStatus() {
+            return spotifyService.getAccountStatus().toString();
+        }
+
+        @JavascriptInterface
+        public void loginSpotify() {
+            runOnUiThread(() -> showSpotifyLoginBrowser());
+        }
+
+        @JavascriptInterface
+        public void logoutSpotify() {
+            spotifyService.signOut();
+            runOnUiThread(() -> pushSpotifyStatus());
+        }
+
+        @JavascriptInterface
+        public void fetchSpotify(String reqId, String action, String arg1, String arg2) {
+            bgExecutor.execute(() -> {
+                JSONObject data = null;
+                String err = null;
+                try {
+                    if ("favorites".equals(action)) data = spotifyService.getFavorites();
+                    else if ("albums".equals(action)) data = spotifyService.getAlbums();
+                    else if ("playlists".equals(action)) data = spotifyService.getPlaylists();
+                    else if ("artists".equals(action)) data = spotifyService.getFavoriteArtists();
+                    else if ("artist_albums".equals(action)) data = spotifyService.getArtistPage(arg1, arg2);
+                    else if ("collection".equals(action)) data = spotifyService.getCollectionTracks(arg1, arg2, "");
+                    else if ("search".equals(action)) data = spotifyService.search(arg1);
+                } catch (Exception e) {
+                    err = e.getMessage() != null ? e.getMessage() : "Erro no Spotify";
+                }
+                final String payload = data != null ? data.toString() : "null";
+                final String finalErr = err;
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        String arg = finalErr == null ? payload : JSONObject.quote(finalErr);
+                        webView.evaluateJavascript(
+                                "window.__onSpinDeckSpotifyData && window.__onSpinDeckSpotifyData(" +
+                                        JSONObject.quote(reqId) + "," + (finalErr == null) + "," + arg + ");",
+                                null
+                        );
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void playSpotifyQueue(String tracksJson, int startIndex, String albumTitle) {
+            playSpotifyQueueAt(tracksJson, startIndex, 0.0, albumTitle);
+        }
+
+        @JavascriptInterface
+        public void playSpotifyQueueAt(String tracksJson, int startIndex, double seekSeconds, String albumTitle) {
+            try {
+                JSONArray tracks = new JSONArray(tracksJson);
+                String firstArtist = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("artist", "Spotify")
+                        : "Spotify";
+                String firstArt = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("coverUrl", "")
+                        : "";
+                JSONObject album = new JSONObject();
+                album.put("id", "spotify-queue");
+                album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : "Spotify");
+                album.put("artist", firstArtist);
+                album.put("tracks", tracks);
+                long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
+                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, firstArt, "Spotify"));
             } catch (Exception ignored) {
             }
         }

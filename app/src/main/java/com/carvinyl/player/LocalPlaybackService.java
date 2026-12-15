@@ -64,6 +64,7 @@ public class LocalPlaybackService extends Service {
     private AudioFocusRequest focusRequest;
     private TidalService tidalService;
     private YouTubeMusicService ytmService;
+    private SpotifyService spotifyService;
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -319,6 +320,7 @@ public class LocalPlaybackService extends Service {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         tidalService = new TidalService(this);
         ytmService = new YouTubeMusicService(this);
+        spotifyService = new SpotifyService(this);
         createChannel();
 
         mediaSession = new MediaSession(this, "SpinDeckLocal");
@@ -435,7 +437,45 @@ public class LocalPlaybackService extends Service {
 
         String tidalTrackId = track.optString("tidalTrackId");
         String ytmVideoId = track.optString("ytmVideoId");
+        String spotifyTrackId = track.optString("spotifyTrackId");
         String uriStr = track.optString("uri");
+
+        if (!spotifyTrackId.isEmpty() && ytmVideoId.isEmpty()) {
+            updateSystemSession();
+            emitState();
+            bgExecutor.execute(() -> {
+                try {
+                    String resolvedVid = spotifyService.resolveFallbackYtmVideoId(
+                            ytmService, track.optString("title"), track.optString("artist"));
+                    track.put("ytmVideoId", resolvedVid);
+                    handler.post(() -> {
+                        if (gen != loadGeneration) return;
+                        YtmWebBridge wb = ytmWebBridge;
+                        if (wb != null) {
+                            abandonFocus();
+                            isYtmWebMode = true;
+                            isYtmUserPaused = false;
+                            ytmWebGen++;
+                            final int webGen = ytmWebGen;
+                            ytmWebPosMs = pendingSeekMs;
+                            ytmWebDurMs = Math.round(track.optDouble("durationSec", 0) * 1000.0);
+                            updateSystemSession();
+                            emitState();
+                            wb.load(webGen, resolvedVid, pendingSeekMs, pitchFactor);
+                        }
+                    });
+                } catch (Exception e) {
+                    handler.post(() -> {
+                        if (gen == loadGeneration) {
+                            isBufferingTrack = false;
+                            lastError = e.getMessage() != null ? e.getMessage() : "Erro ao tocar faixa do Spotify";
+                            emitState();
+                        }
+                    });
+                }
+            });
+            return;
+        }
 
         if (!tidalTrackId.isEmpty()) {
             requestFocus();
@@ -593,7 +633,7 @@ public class LocalPlaybackService extends Service {
             currentIndex++;
             pendingSeekMs = 0L;
             playCurrentTrack();
-        } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id")) && !"ytm-queue".equals(currentAlbum.optString("id"))) {
+        } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id")) && !"ytm-queue".equals(currentAlbum.optString("id")) && !"spotify-queue".equals(currentAlbum.optString("id"))) {
             LocalLibraryManager lm = new LocalLibraryManager(this);
             JSONObject nextAlb = lm.findNextAlbum(currentAlbum.optString("id"));
             if (nextAlb != null) {
@@ -1025,7 +1065,7 @@ public class LocalPlaybackService extends Service {
         String cover = saved.optString("coverUrl", "");
         if (!cover.isEmpty() || ctx == null || album == null) return cover;
         String albumId = album.optString("id", "");
-        if (albumId.isEmpty() || "tidal-queue".equals(albumId) || "ytm-queue".equals(albumId)) return "";
+        if (albumId.isEmpty() || "tidal-queue".equals(albumId) || "ytm-queue".equals(albumId) || "spotify-queue".equals(albumId)) return "";
         File cov = new File(new File(ctx.getCacheDir(), "album_covers"), albumId + ".jpg");
         if (!cov.exists()) return "";
         try (FileInputStream fis = new FileInputStream(cov)) {
