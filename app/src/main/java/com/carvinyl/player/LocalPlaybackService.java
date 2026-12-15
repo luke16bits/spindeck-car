@@ -300,6 +300,15 @@ public class LocalPlaybackService extends Service {
                 case "seek":
                     svc.seekToMs(Math.round(seekSeconds * 1000.0));
                     break;
+                case "playIndex": {
+                    int idx = (int) Math.round(seekSeconds);
+                    if (svc.currentTracks.length() > 0 && idx >= 0 && idx < svc.currentTracks.length()) {
+                        svc.currentIndex = idx;
+                        svc.pendingSeekMs = 0L;
+                        svc.playCurrentTrack();
+                    }
+                    break;
+                }
                 case "stop":
                     svc.stopLocal();
                     break;

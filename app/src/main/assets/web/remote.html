@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SpinDeck Controle Remoto</title>
+  <style>
+    :root {
+      --bg: #0c0a09;
+      --card: rgba(28, 22, 19, 0.92);
+      --border: rgba(255, 162, 92, 0.18);
+      --accent: #ff8c3b;
+      --accent2: #ffb366;
+      --text: #f7f2ed;
+      --muted: #a6998f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: radial-gradient(circle at top, #1f140d 0%, var(--bg) 65%); color: var(--text); min-height: 100vh; padding: 12px 12px 28px; }
+    .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px; }
+    .brand { font-weight: 800; font-size: 1.05rem; letter-spacing: 0.4px; color: var(--accent2); display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+    .dot.off { background: #f87171; box-shadow: none; }
+    .src-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background: rgba(255, 140, 59, 0.16); border: 1px solid var(--border); color: var(--accent2); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+    .np-row { display: flex; gap: 12px; align-items: center; }
+    .np-cover { width: 72px; height: 72px; border-radius: 10px; object-fit: cover; background: #1e1814; border: 1px solid var(--border); flex-shrink: 0; }
+    .np-meta { min-width: 0; flex: 1; }
+    .np-title { font-size: 1.05rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .np-sub { font-size: 0.85rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .seek-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.78rem; color: var(--muted); }
+    input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.14); outline: none; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid #fff3e8; }
+    .transport { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
+    .btn { background: rgba(255,255,255,0.07); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 9px 14px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+    .btn:active { transform: scale(0.96); }
+    .btn.primary { background: var(--accent); color: #1a0f07; border-color: var(--accent); }
+    .btn.round { width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; padding: 0; }
+    .btn.round.big { width: 56px; height: 56px; font-size: 1.25rem; }
+    .sliders { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
+    .slider-line { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); }
+    .slider-val { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .chip { background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 0.78rem; cursor: pointer; }
+    .chip.active { background: rgba(255, 140, 59, 0.24); border-color: var(--accent); color: var(--accent2); }
+    .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .tab-btn { flex: 1; min-width: 78px; background: rgba(255,255,255,0.05); color: var(--muted); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; font-size: 0.82rem; font-weight: 600; cursor: pointer; text-align: center; }
+    .tab-btn.active { background: rgba(255, 140, 59, 0.22); color: var(--accent2); border-color: var(--accent); }
+    .sub-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .search-input { flex: 1; background: rgba(0,0,0,0.35); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: 0.9rem; outline: none; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 10px; }
+    .album-card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+    .album-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #1c1613; }
+    .album-info { padding: 8px; }
+    .album-title { font-size: 0.82rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .album-artist { font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .list { display: flex; flex-direction: column; gap: 6px; }
+    .track-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); cursor: pointer; }
+    .track-row.active { border-color: var(--accent); background: rgba(255, 140, 59, 0.15); }
+    .track-num { width: 24px; font-size: 0.78rem; color: var(--muted); text-align: center; }
+    .track-meta { flex: 1; min-width: 0; }
+    .track-t { font-size: 0.86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-a { font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hidden { display: none !important; }
+    .msg { font-size: 0.84rem; color: var(--muted); text-align: center; padding: 18px 8px; }
+    .back-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand"><span id="connDot" class="dot"></span>SpinDeck Remote</div>
+      <div id="srcBadge" class="src-badge">Pronto</div>
+    </header>
+
+    <section class="card">
+      <div class="np-row">
+        <img id="npCover" class="np-cover" src="" alt="" />
+        <div class="np-meta">
+          <div id="npTitle" class="np-title">Nenhuma música tocando</div>
+          <div id="npArtist" class="np-sub">—</div>
+          <div id="npAlbum" class="np-sub">—</div>
+        </div>
+      </div>
+
+      <div class="seek-row">
+        <span id="tPos">0:00</span>
+        <input id="seekRange" type="range" min="0" max="100" value="0" />
+        <span id="tDur">0:00</span>
+      </div>
+
+      <div class="transport">
+        <button id="btnPrev" class="btn round" title="Anterior">⏮</button>
+        <button id="btnPlay" class="btn primary round big" title="Play/Pause">▶</button>
+        <button id="btnNext" class="btn round" title="Próxima">⏭</button>
+        <button id="btnQueueToggle" class="btn">Fila</button>
+      </div>
+
+      <div class="sliders">
+        <div class="slider-line">
+          <span>Volume</span>
+          <input id="volRange" type="range" min="0" max="100" value="80" />
+          <span id="volVal" class="slider-val">80%</span>
+        </div>
+        <div class="slider-line">
+          <span id="pitchLabel" title="Toque para zerar">Pitch</span>
+          <input id="pitchRange" type="range" min="90" max="110" value="100" />
+          <span id="pitchVal" class="slider-val">0%</span>
+        </div>
+        <div class="slider-line">
+          <span>Dimmer</span>
+          <input id="dimmerRange" type="range" min="0" max="75" value="10" />
+          <span id="dimmerVal" class="slider-val">10%</span>
+        </div>
+      </div>
+
+      <div class="chips">
+        <button id="btnSide" class="chip">Lado A/B</button>
+        <button class="chip" data-view="studio">Estúdio</button>
+        <button class="chip" data-view="center">Centro HD</button>
+        <button class="chip" data-view="pure">Vitrola Pura</button>
+        <button id="btnFocus" class="chip">Modo Foco</button>
+      </div>
+
+      <div id="queueBox" class="list hidden" style="margin-top:12px;"></div>
+    </section>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="estante">Estante</button>
+      <button id="tabBtnYtm" class="tab-btn hidden" data-tab="ytm">YT Music</button>
+      <button id="tabBtnTidal" class="tab-btn hidden" data-tab="tidal">TIDAL</button>
+      <button id="tabBtnSpotify" class="tab-btn hidden" data-tab="spotify">Spotify</button>
+    </div>
+
+    <section class="card">
+      <div id="subBar" class="sub-bar hidden"></div>
+      <div id="searchBar" class="search-row hidden">
+        <input id="searchInput" class="search-input" type="search" placeholder="Buscar música, álbum ou artista..." />
+        <button id="btnSearchGo" class="btn primary">Buscar</button>
+      </div>
+      <div id="backBar" class="back-bar hidden">
+        <button id="btnBack" class="btn">← Voltar</button>
+        <div id="detailTitle" style="font-weight:700;font-size:0.9rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+        <button id="btnPlayAll" class="btn primary hidden">Tocar tudo</button>
+      </div>
+      <div id="contentArea"><div class="msg">Carregando...</div></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const els = {
+        connDot: $("connDot"), srcBadge: $("srcBadge"), npCover: $("npCover"),
+        npTitle: $("npTitle"), npArtist: $("npArtist"), npAlbum: $("npAlbum"),
+        tPos: $("tPos"), tDur: $("tDur"), seekRange: $("seekRange"),
+        btnPrev: $("btnPrev"), btnPlay: $("btnPlay"), btnNext: $("btnNext"), btnQueueToggle: $("btnQueueToggle"),
+        volRange: $("volRange"), volVal: $("volVal"),
+        pitchRange: $("pitchRange"), pitchVal: $("pitchVal"), pitchLabel: $("pitchLabel"),
+        dimmerRange: $("dimmerRange"), dimmerVal: $("dimmerVal"),
+        btnSide: $("btnSide"), btnFocus: $("btnFocus"), queueBox: $("queueBox"),
+        tabBtnYtm: $("tabBtnYtm"), tabBtnTidal: $("tabBtnTidal"), tabBtnSpotify: $("tabBtnSpotify"),
+        subBar: $("subBar"), searchBar: $("searchBar"), searchInput: $("searchInput"), btnSearchGo: $("btnSearchGo"),
+        backBar: $("backBar"), btnBack: $("btnBack"), detailTitle: $("detailTitle"), btnPlayAll: $("btnPlayAll"),
+        contentArea: $("contentArea")
+      };
+
+      let currentTab = "estante";
+      let currentSub = "favorites";
+      let navStack = [];
+      let lastDetailTracks = [];
+      let lastDetailTitle = "";
+      let lastDetailSource = "estante";
+      let seeking = false;
+      let draggingSlider = false;
+      let lastQueueHash = "";
+      let showQueue = false;
+
+      function fmt(sec) {
+        const s = Math.max(0, Math.floor(sec || 0));
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      }
+
+      async function apiPost(path, body) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body || {})
+        });
+        return res.json();
+      }
+
+      function sendControl(action, value) {
+        apiPost("/api/control", { action, value }).then(() => setTimeout(pollStatus, 250)).catch(() => {});
+      }
+
+      async function pollStatus() {
+        try {
+          const res = await fetch("/api/status");
+          const s = await res.json();
+          els.connDot.classList.remove("off");
+          els.srcBadge.textContent = s.sourceName || (s.active ? "Tocando" : "Pronto");
+          els.npTitle.textContent = s.title || "Nenhuma música tocando";
+          els.npArtist.textContent = s.artist || "—";
+          els.npAlbum.textContent = s.album || "—";
+          let cov = s.artworkUrl || "";
+          if (!cov && s.albumId && !s.albumId.includes("-queue")) {
+            cov = "/api/cover?albumId=" + encodeURIComponent(s.albumId);
+          }
+          if (cov && els.npCover.getAttribute("src") !== cov) els.npCover.src = cov;
+          els.btnPlay.textContent = s.isPlaying ? "⏸" : "▶";
+
+          const dur = Number(s.duration || 0);
+          const pos = Number(s.position || 0);
+          els.tPos.textContent = fmt(pos);
+          els.tDur.textContent = fmt(dur);
+          if (!seeking) {
+            els.seekRange.max = dur > 0 ? Math.floor(dur) : 100;
+            els.seekRange.value = dur > 0 ? Math.floor(pos) : 0;
+          }
+
+          if (!draggingSlider) {
+            if (typeof s.volume === "number") {
+              els.volRange.value = s.volume;
+              els.volVal.textContent = s.volume + "%";
+            }
+            if (typeof s.pitch === "number") {
+              const p = Math.round(s.pitch * 100);
+              els.pitchRange.value = p;
+              els.pitchVal.textContent = (p - 100 > 0 ? "+" : "") + (p - 100) + "%";
+            }
+            if (typeof s.dimmerPct === "number") {
+              els.dimmerRange.value = s.dimmerPct;
+              els.dimmerVal.textContent = s.dimmerPct + "%";
+            }
+          }
+
+          if (s.activeSide) els.btnSide.textContent = "Lado " + s.activeSide;
+          document.querySelectorAll("[data-view]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.view === s.viewMode);
+          });
+
+          els.tabBtnYtm.classList.toggle("hidden", !s.ytmConnected);
+          els.tabBtnTidal.classList.toggle("hidden", !s.tidalConnected);
+          els.tabBtnSpotify.classList.toggle("hidden", !s.spotifyConnected);
+
+          const tracks = Array.isArray(s.tracks) ? s.tracks : [];
+          const qHash = (s.albumId || "") + ":" + s.trackIndex + ":" + tracks.length;
+          if (qHash !== lastQueueHash) {
+            lastQueueHash = qHash;
+            renderQueue(tracks, s.trackIndex || 0);
+          }
+        } catch (e) {
+          els.connDot.classList.add("off");
+        }
+      }
+
+      function renderQueue(tracks, activeIdx) {
+        els.queueBox.innerHTML = "";
+        if (!tracks.length) {
+          els.queueBox.innerHTML = '<div class="msg">Nenhuma fila ativa.</div>';
+          return;
+        }
+        tracks.forEach((t, idx) => {
+          const row = document.createElement("div");
+          row.className = "track-row" + (idx === activeIdx ? " active" : "");
+          row.innerHTML = `<div class="track-num">${idx + 1}</div>
+            <div class="track-meta">
+              <div class="track-t">${esc(t.title || t.fileName || "Faixa")}</div>
+              <div class="track-a">${esc(t.artist || "")}</div>
+            </div>`;
+          row.onclick = () => sendControl("playIndex", idx);
+          els.queueBox.appendChild(row);
+        });
+      }
+
+      function esc(str) {
+        return String(str || "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+      }
+
+      function openTab(tab) {
+        currentTab = tab;
+        navStack = [];
+        els.backBar.classList.add("hidden");
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+        if (tab === "estante") {
+          els.subBar.classList.add("hidden");
+          els.searchBar.classList.add("hidden");
+          loadEstante();
+        } else {
+          els.subBar.classList.remove("hidden");
+          els.searchBar.classList.remove("hidden");
+          renderSubBar();
+          loadSource(tab, currentSub);
+        }
+      }
+
+      function renderSubBar() {
+        const items = [
+          ["favorites", "Favoritas"],
+          ["albums", "Álbuns"],
+          ["playlists", "Playlists"],
+          ["artists", "Artistas"]
+        ];
+        els.subBar.innerHTML = "";
+        items.forEach(([k, label]) => {
+          const b = document.createElement("button");
+          b.className = "chip" + (currentSub === k ? " active" : "");
+          b.textContent = label;
+          b.onclick = () => {
+            currentSub = k;
+            navStack = [];
+            els.backBar.classList.add("hidden");
+            renderSubBar();
+            loadSource(currentTab, k);
+          };
+          els.subBar.appendChild(b);
+        });
+      }
+
+      async function loadEstante() {
+        els.contentArea.innerHTML = '<div class="msg">Carregando estante...</div>';
+        try {
+          const res = await fetch("/api/estante");
+          const data = await res.json();
+          const local = (data.local || []).map((a) => ({ ...a, _kind: "local" }));
+          const stream = (data.streaming || []).map((a) => ({
+            ...a,
+            _kind: a.isSpotify ? "spotify" : (a.isYtm ? "ytm" : "tidal")
+          }));
+          const all = local.concat(stream);
+          if (!all.length) {
+            els.contentArea.innerHTML = '<div class="msg">Nenhum disco na Estante ainda.</div>';
+            return;
+          }
+          renderAlbumGrid(all);
+        } catch (e) {
+          els.contentArea.innerHTML = '<div class="msg">Erro ao carregar estante.</div>';
+        }
+      }
+
+      async function loadSource(source, action, arg1 = "", arg2 = "", pushNav = false, titleLabel = "") {
+        els.contentArea.innerHTML = '<div class="msg">Carregando...</div>';
+        if (pushNav) {
+          navStack.push(els.contentArea.innerHTML);
+          els.backBar.classList.remove("hidden");
+          els.detailTitle.textContent = titleLabel;
+        }
+        try {
+          const url = `/api/${source}?action=${encodeURIComponent(action)}&arg1=${encodeURIComponent(arg1)}&arg2=${encodeURIComponent(arg2)}`;
+          const res = await fetch(url);
+          const wrap = await res.json();
+          if (!wrap.ok) {
+            els.contentArea.innerHTML = `<div class="msg">${esc(wrap.error || "Erro")}</div>`;
+            return;
+          }
+          const d = wrap.data || {};
+          if (action === "favorites" || action === "collection") {
+            const tracks = d.tracks || d.items || [];
+            renderTrackList(tracks, source, titleLabel || (source.toUpperCase() + " Favoritas"));
+          } else if (action === "artists") {
+            renderArtistGrid(d.artists || d.items || [], source);
+          } else if (action === "artist_albums") {
+            renderAlbumGrid((d.albums || []).map((a) => ({ ...a, _kind: source })), true);
+          } else if (action === "search") {
+            const albs = (d.albums || []).map((a) => ({ ...a, _kind: source }));
+            const trks = d.tracks || [];
+            renderSearchResults(albs, trks, source);
+          } else {
+            const albs = (d.albums || d.playlists || d.items || []).map((a) => ({ ...a, _kind: source }));
+            renderAlbumGrid(albs);
+          }
+        } catch (e) {
+          els.contentArea.innerHTML = '<div class="msg">Falha de rede.</div>';
+        }
+      }
+
+      function renderAlbumGrid(albums) {
+        if (!albums.length) {
+          els.contentArea.innerHTML = '<div class="msg">Nenhum item encontrado.</div>';
+          return;
+        }
+        els.btnPlayAll.classList.add("hidden");
+        const grid = document.createElement("div");
+        grid.className = "grid";
+        albums.forEach((a) => {
+          const card = document.createElement("div");
+          card.className = "album-card";
+          const cov = a.coverUrl || (a._kind === "local" ? "/api/cover?albumId=" + encodeURIComponent(a.id) : "");
+          card.innerHTML = `<img src="${esc(cov)}" loading="lazy" alt="" />
+            <div class="album-info">
+              <div class="album-title">${esc(a.title || a.name)}</div>
+              <div class="album-artist">${esc(a.artist || a._kind.toUpperCase())}</div>
+            </div>`;
+          card.onclick = () => openAlbum(a);
+          grid.appendChild(card);
+        });
+        els.contentArea.innerHTML = "";
+        els.contentArea.appendChild(grid);
+      }
+
+      function renderArtistGrid(artists, source) {
+        if (!artists.length) {
+          els.contentArea.innerHTML = '<div class="msg">Nenhum artista encontrado.</div>';
+          return;
+        }
+        els.btnPlayAll.classList.add("hidden");
+        const grid = document.createElement("div");
+        grid.className = "grid";
+        artists.forEach((ar) => {
+          const card = document.createElement("div");
+          card.className = "album-card";
+          card.innerHTML = `<img src="${esc(ar.pictureUrl || ar.coverUrl || "")}" loading="lazy" alt="" />
+            <div class="album-info">
+              <div class="album-title">${esc(ar.name || ar.title)}</div>
+              <div class="album-artist">Artista</div>
+            </div>`;
+          card.onclick = () => {
+            els.backBar.classList.remove("hidden");
+            els.detailTitle.textContent = ar.name || ar.title || "Artista";
+            loadSource(source, "artist_albums", ar.id, ar.name || "", false, ar.name || "Artista");
+          };
+          grid.appendChild(card);
+        });
+        els.contentArea.innerHTML = "";
+        els.contentArea.appendChild(grid);
+      }
+
+      function renderSearchResults(albums, tracks, source) {
+        els.contentArea.innerHTML = "";
+        if (albums.length) {
+          const h = document.createElement("div");
+          h.style.cssText = "font-size:0.8rem;color:var(--muted);margin-bottom:6px;";
+          h.textContent = "Álbuns / Playlists";
+          els.contentArea.appendChild(h);
+          const grid = document.createElement("div");
+          grid.className = "grid";
+          albums.forEach((a) => {
+            const card = document.createElement("div");
+            card.className = "album-card";
+            card.innerHTML = `<img src="${esc(a.coverUrl || "")}" loading="lazy" alt="" />
+              <div class="album-info"><div class="album-title">${esc(a.title)}</div><div class="album-artist">${esc(a.artist || "")}</div></div>`;
+            card.onclick = () => openAlbum(a);
+            grid.appendChild(card);
+          });
+          els.contentArea.appendChild(grid);
+        }
+        if (tracks.length) {
+          const h = document.createElement("div");
+          h.style.cssText = "font-size:0.8rem;color:var(--muted);margin:12px 0 6px;";
+          h.textContent = "Músicas";
+          els.contentArea.appendChild(h);
+          const list = document.createElement("div");
+          list.className = "list";
+          tracks.forEach((t, idx) => {
+            const row = document.createElement("div");
+            row.className = "track-row";
+            row.innerHTML = `<div class="track-num">${idx + 1}</div><div class="track-meta"><div class="track-t">${esc(t.title)}</div><div class="track-a">${esc(t.artist || "")}</div></div>`;
+            row.onclick = () => apiPost("/api/play/queue", { source, tracks, startIndex: idx, albumTitle: t.album || "Busca" });
+            list.appendChild(row);
+          });
+          els.contentArea.appendChild(list);
+        }
+        if (!albums.length && !tracks.length) {
+          els.contentArea.innerHTML = '<div class="msg">Nenhum resultado.</div>';
+        }
+      }
+
+      function openAlbum(a) {
+        if (a._kind === "local") {
+          els.backBar.classList.remove("hidden");
+          els.detailTitle.textContent = a.title;
+          renderTrackList(a.tracks || [], "local", a.title, a.id);
+          return;
+        }
+        if (Array.isArray(a.tracks) && a.tracks.length > 0) {
+          els.backBar.classList.remove("hidden");
+          els.detailTitle.textContent = a.title;
+          renderTrackList(a.tracks, a._kind, a.title);
+          return;
+        }
+        els.backBar.classList.remove("hidden");
+        els.detailTitle.textContent = a.title || "Álbum";
+        const kindArg = a.kind || (a.playlistId ? "playlist" : "album");
+        loadSource(a._kind, "collection", a.id || a.playlistId, kindArg, false, a.title || "Álbum");
+      }
+
+      function renderTrackList(tracks, source, albumTitle, localAlbumId = "") {
+        lastDetailTracks = tracks;
+        lastDetailTitle = albumTitle;
+        lastDetailSource = source;
+        els.btnPlayAll.classList.toggle("hidden", !tracks.length);
+        els.btnPlayAll.onclick = () => {
+          if (source === "local") apiPost("/api/play/local", { albumId: localAlbumId, trackIndex: 0 });
+          else apiPost("/api/play/queue", { source, tracks, startIndex: 0, albumTitle });
+        };
+        if (!tracks.length) {
+          els.contentArea.innerHTML = '<div class="msg">Nenhuma faixa encontrada.</div>';
+          return;
+        }
+        const list = document.createElement("div");
+        list.className = "list";
+        tracks.forEach((t, idx) => {
+          const row = document.createElement("div");
+          row.className = "track-row";
+          row.innerHTML = `<div class="track-num">${idx + 1}</div>
+            <div class="track-meta">
+              <div class="track-t">${esc(t.title || t.fileName)}</div>
+              <div class="track-a">${esc(t.artist || albumTitle || "")}</div>
+            </div>`;
+          row.onclick = () => {
+            if (source === "local") apiPost("/api/play/local", { albumId: localAlbumId, trackIndex: idx });
+            else apiPost("/api/play/queue", { source, tracks, startIndex: idx, albumTitle });
+          };
+          list.appendChild(row);
+        });
+        els.contentArea.innerHTML = "";
+        els.contentArea.appendChild(list);
+      }
+
+      els.btnPrev.onclick = () => sendControl("prev");
+      els.btnPlay.onclick = () => sendControl("playPause");
+      els.btnNext.onclick = () => sendControl("next");
+      els.btnSide.onclick = () => sendControl("toggleSide");
+      els.btnFocus.onclick = () => sendControl("toggleFocus");
+      els.btnQueueToggle.onclick = () => {
+        showQueue = !showQueue;
+        els.queueBox.classList.toggle("hidden", !showQueue);
+      };
+      document.querySelectorAll("[data-view]").forEach((b) => {
+        b.onclick = () => sendControl("setViewMode", b.dataset.view);
+      });
+
+      els.seekRange.oninput = () => { seeking = true; els.tPos.textContent = fmt(els.seekRange.value); };
+      els.seekRange.onchange = () => { seeking = false; sendControl("seek", Number(els.seekRange.value)); };
+
+      els.volRange.oninput = () => { draggingSlider = true; els.volVal.textContent = els.volRange.value + "%"; };
+      els.volRange.onchange = () => { draggingSlider = false; sendControl("setVolume", Number(els.volRange.value)); };
+
+      els.pitchRange.oninput = () => {
+        draggingSlider = true;
+        const d = Number(els.pitchRange.value) - 100;
+        els.pitchVal.textContent = (d > 0 ? "+" : "") + d + "%";
+      };
+      els.pitchRange.onchange = () => { draggingSlider = false; sendControl("setPitch", Number(els.pitchRange.value) / 100); };
+      els.pitchLabel.onclick = () => { els.pitchRange.value = 100; els.pitchVal.textContent = "0%"; sendControl("setPitch", 1.0); };
+
+      els.dimmerRange.oninput = () => { draggingSlider = true; els.dimmerVal.textContent = els.dimmerRange.value + "%"; };
+      els.dimmerRange.onchange = () => { draggingSlider = false; sendControl("setDimmer", Number(els.dimmerRange.value)); };
+
+      document.querySelectorAll(".tab-btn").forEach((b) => { b.onclick = () => openTab(b.dataset.tab); });
+      els.btnSearchGo.onclick = () => {
+        const q = (els.searchInput.value || "").trim();
+        if (q) loadSource(currentTab, "search", q);
+      };
+      els.searchInput.onkeydown = (e) => { if (e.key === "Enter") els.btnSearchGo.click(); };
+      els.btnBack.onclick = () => openTab(currentTab);
+
+      openTab("estante");
+      pollStatus();
+      setInterval(pollStatus, 2000);
+    })();
+  </script>
+</body>
+</html>

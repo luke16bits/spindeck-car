@@ -134,6 +134,8 @@
     btnSettingsSpotify: document.getElementById("btnSettingsSpotify"),
     btnSettingsSpotifySignOut: document.getElementById("btnSettingsSpotifySignOut"),
     spotifySettingsStatus: document.getElementById("spotifySettingsStatus"),
+    btnSettingsRemote: document.getElementById("btnSettingsRemote"),
+    remoteSettingsStatus: document.getElementById("remoteSettingsStatus"),
     spotifyBrowseBox: document.getElementById("spotifyBrowseBox"),
     spotifyArtistHeader: document.getElementById("spotifyArtistHeader"),
     spotifyArtistPic: document.getElementById("spotifyArtistPic"),
@@ -322,6 +324,9 @@
       if (currentState) updateActiveLyricLine(Number(currentState.positionSec || 0));
     }
     requestAnimationFrame(fitStageLayout);
+    if (bridge && bridge.syncRemoteUi) {
+      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
+    }
   }
   if (els.btnPureLyrics) {
     els.btnPureLyrics.addEventListener("click", () => {
@@ -361,6 +366,9 @@
       clearTimeout(dimTimer);
     }
     requestAnimationFrame(fitStageLayout);
+    if (bridge && bridge.syncRemoteUi) {
+      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
+    }
   }
   function bumpDimTimer() {
     document.body.classList.remove("controls-dimmed");
@@ -418,6 +426,9 @@
     const v = Number(els.dimmerBar.value);
     els.dimmerOverlay.style.opacity = String(v / 100);
     localStorage.setItem("spindeck_dimmer", String(v));
+    if (bridge && bridge.syncRemoteUi) {
+      bridge.syncRemoteUi(v, document.body.getAttribute("data-layout") || "studio", currentSide || "A");
+    }
   });
 
   // Room, Chassis, Layout
@@ -546,6 +557,9 @@
       }
     }
     requestAnimationFrame(fitStageLayout);
+    if (bridge && bridge.syncRemoteUi) {
+      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
+    }
   }
 
   els.btnDockLayout.addEventListener("click", () => {
@@ -1882,6 +1896,63 @@
     });
   }
 
+  let remoteEnabledState = false;
+  function refreshRemoteSettings() {
+    if (!bridge || !bridge.getRemoteStatus) return;
+    try {
+      const st = JSON.parse(bridge.getRemoteStatus() || "{}");
+      remoteEnabledState = !!st.enabled;
+      if (els.btnSettingsRemote) {
+        els.btnSettingsRemote.textContent = remoteEnabledState ? "Desativar Controle Remoto" : "Ativar Controle Remoto";
+        els.btnSettingsRemote.classList.toggle("primary", !remoteEnabledState);
+      }
+      if (els.remoteSettingsStatus) {
+        if (st.running && st.url) {
+          els.remoteSettingsStatus.textContent = `Ativo em ${st.url}`;
+        } else if (st.running) {
+          els.remoteSettingsStatus.textContent = `Ativo na porta ${st.port || 9158} (verifique o IP Wi-Fi)`;
+        } else if (st.error) {
+          els.remoteSettingsStatus.textContent = `Erro: ${st.error}`;
+        } else {
+          els.remoteSettingsStatus.textContent = "Desativado (porta 9158)";
+        }
+      }
+    } catch (_) {}
+  }
+  if (els.btnSettingsRemote) {
+    els.btnSettingsRemote.addEventListener("click", () => {
+      if (!bridge || !bridge.setRemoteEnabled) return;
+      bridge.setRemoteEnabled(!remoteEnabledState);
+      refreshRemoteSettings();
+    });
+  }
+  refreshRemoteSettings();
+  if (bridge && bridge.syncRemoteShelf) {
+    bridge.syncRemoteShelf(JSON.stringify(tidalShelfAlbums));
+  }
+  if (bridge && bridge.syncRemoteUi) {
+    bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), document.body.getAttribute("data-layout") || "studio", typeof currentSide !== "undefined" ? currentSide : "A");
+  }
+  window.__remoteSetDimmer = (pct) => {
+    const v = Math.max(0, Math.min(75, Number(pct) || 0));
+    if (els.dimmerBar) els.dimmerBar.value = v;
+    if (els.dimmerOverlay) els.dimmerOverlay.style.opacity = String(v / 100);
+    localStorage.setItem("spindeck_dimmer", String(v));
+  };
+  window.__remoteToggleSide = () => {
+    if (typeof flipSide === "function") flipSide();
+    else if (els.btnSideToggle) els.btnSideToggle.click();
+  };
+  window.__remoteSetViewMode = (mode) => {
+    if (mode === "studio" || mode === "center" || mode === "pure") {
+      setLayout(mode);
+      openTab("player");
+    }
+  };
+  window.__remoteToggleFocus = () => {
+    if (els.btnFocusMode) els.btnFocusMode.click();
+  };
+
   function updateSpotifySearchClearBtn() {
     if (!els.btnSpotifySearchClear || !els.spotifySearchInput) return;
     els.btnSpotifySearchClear.classList.toggle("hidden", els.spotifySearchInput.value.trim().length === 0);
@@ -2136,6 +2207,9 @@
   // --- Saved TIDAL Shelf & Quick Action Sheet ---
   function saveTidalShelf() {
     localStorage.setItem("spindeck_tidal_shelf", JSON.stringify(tidalShelfAlbums));
+    if (bridge && bridge.syncRemoteShelf) {
+      bridge.syncRemoteShelf(JSON.stringify(tidalShelfAlbums));
+    }
     updateLibrarySummary();
     libraryDirty = true;
     const libTab = document.getElementById("tab-library");

@@ -56,6 +56,11 @@ public class MainActivity extends Activity {
     private boolean dpadLongPressFired = false;
     private boolean pageLoaded = false;
     private boolean pendingPickTree = false;
+    private RemoteControlServer remoteServer;
+    private volatile JSONArray remoteShelfCache = new JSONArray();
+    private volatile int remoteDimmerPct = 10;
+    private volatile String remoteViewMode = "studio";
+    private volatile String remoteActiveSide = "A";
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -102,6 +107,10 @@ public class MainActivity extends Activity {
         setContentView(webView);
         webView.loadUrl("file:///android_asset/web/index.html");
         handleIncomingOAuthIntent(getIntent());
+        remoteServer = new RemoteControlServer(this, createRemoteHost());
+        if (getSharedPreferences("spindeck_remote", MODE_PRIVATE).getBoolean("enabled", false)) {
+            remoteServer.start();
+        }
 
         LocalPlaybackService.setUiListener(loc -> runOnUiThread(this::pushCombinedState));
         libraryManager.setScanListener(status -> runOnUiThread(() -> pushLibraryState(status)));
@@ -257,6 +266,9 @@ public class MainActivity extends Activity {
         LocalPlaybackService.setUiListener(null);
         libraryManager.setScanListener(null);
         LocalPlaybackService.setYtmWebBridge(null);
+        if (remoteServer != null) {
+            remoteServer.stop();
+        }
         if (ytmWebPlayer != null) {
             ytmWebPlayer.destroy();
             ytmWebPlayer = null;
@@ -473,6 +485,173 @@ public class MainActivity extends Activity {
         } else if (url.startsWith(SpotifyService.REDIRECT_URI)) {
             handleSpotifyCallback(url);
         }
+    }
+
+    private RemoteControlServer.Host createRemoteHost() {
+        return new RemoteControlServer.Host() {
+            @Override
+            public JSONObject getRemoteStatusSnapshot() {
+                JSONObject snap = LocalPlaybackService.getSnapshot(MainActivity.this);
+                try {
+                    snap.put("volume", readVolumePct());
+                    snap.put("dimmerPct", remoteDimmerPct);
+                    snap.put("viewMode", remoteViewMode);
+                    snap.put("activeSide", remoteActiveSide);
+                    snap.put("tidalConnected", tidalService.getAccountStatus().optBoolean("signedIn", false));
+                    JSONObject ytmSt = ytmService.getAccountStatus();
+                    snap.put("ytmConnected", ytmSt.optBoolean("enabled", false) || ytmSt.optBoolean("signedIn", false));
+                    snap.put("spotifyConnected", spotifyService.getAccountStatus().optBoolean("signedIn", false));
+                } catch (Exception ignored) {
+                }
+                return snap;
+            }
+
+            @Override
+            public JSONObject getLocalLibraryJson() {
+                return libraryManager.getStatus();
+            }
+
+            @Override
+            public JSONArray getSavedShelfArray() {
+                return remoteShelfCache != null ? remoteShelfCache : new JSONArray();
+            }
+
+            @Override
+            public String getLocalCoverDataUrl(String albumId) {
+                return libraryManager.getCoverDataUrl(albumId);
+            }
+
+            @Override
+            public JSONObject querySource(String source, String action, String arg1, String arg2) throws Exception {
+                if ("tidal".equals(source)) {
+                    if ("favorites".equals(action)) return tidalService.getFavorites();
+                    if ("albums".equals(action)) return tidalService.getAlbums();
+                    if ("playlists".equals(action)) return tidalService.getPlaylists();
+                    if ("artists".equals(action)) return tidalService.getFavoriteArtists();
+                    if ("artist_albums".equals(action)) return tidalService.getArtistPage(arg1, arg2);
+                    if ("collection".equals(action)) return tidalService.getCollectionTracks(arg1, arg2);
+                    if ("search".equals(action)) return tidalService.search(arg1);
+                } else if ("ytm".equals(source)) {
+                    if ("favorites".equals(action)) return ytmService.getFavorites();
+                    if ("albums".equals(action)) return ytmService.getAlbums();
+                    if ("playlists".equals(action)) return ytmService.getPlaylists();
+                    if ("artists".equals(action)) return ytmService.getFavoriteArtists();
+                    if ("artist_albums".equals(action)) return ytmService.getArtistPage(arg1, arg2);
+                    if ("collection".equals(action)) return ytmService.getCollectionTracks(arg1, arg2);
+                    if ("search".equals(action)) return ytmService.search(arg1);
+                } else if ("spotify".equals(source)) {
+                    if ("favorites".equals(action)) return spotifyService.getFavorites();
+                    if ("albums".equals(action)) return spotifyService.getAlbums();
+                    if ("playlists".equals(action)) return spotifyService.getPlaylists();
+                    if ("artists".equals(action)) return spotifyService.getFavoriteArtists();
+                    if ("artist_albums".equals(action)) return spotifyService.getArtistPage(arg1, arg2);
+                    if ("collection".equals(action)) return spotifyService.getCollectionTracks(arg1, arg2, "");
+                    if ("search".equals(action)) return spotifyService.search(arg1);
+                }
+                return new JSONObject();
+            }
+
+            @Override
+            public void handleRemoteControl(JSONObject body) {
+                String action = body.optString("action", "");
+                switch (action) {
+                    case "playPause":
+                    case "next":
+                    case "prev":
+                        LocalPlaybackService.control(MainActivity.this, action, 0);
+                        break;
+                    case "seek":
+                    case "playIndex":
+                        LocalPlaybackService.control(MainActivity.this, action, body.optDouble("value", 0));
+                        break;
+                    case "setPitch":
+                        LocalPlaybackService.setPitch((float) body.optDouble("value", 1.0));
+                        break;
+                    case "setVolume":
+                        runOnUiThread(() -> writeVolumePct(body.optInt("value", 80)));
+                        break;
+                    case "setDimmer": {
+                        int d = Math.max(0, Math.min(75, body.optInt("value", 10)));
+                        remoteDimmerPct = d;
+                        runOnUiThread(() -> {
+                            if (pageLoaded && webView != null) {
+                                webView.evaluateJavascript("window.__remoteSetDimmer && window.__remoteSetDimmer(" + d + ");", null);
+                            }
+                        });
+                        break;
+                    }
+                    case "toggleSide":
+                        runOnUiThread(() -> {
+                            if (pageLoaded && webView != null) {
+                                webView.evaluateJavascript("window.__remoteToggleSide && window.__remoteToggleSide();", null);
+                            }
+                        });
+                        break;
+                    case "setViewMode": {
+                        String m = body.optString("value", "studio");
+                        runOnUiThread(() -> {
+                            if (pageLoaded && webView != null) {
+                                webView.evaluateJavascript("window.__remoteSetViewMode && window.__remoteSetViewMode(" + JSONObject.quote(m) + ");", null);
+                            }
+                        });
+                        break;
+                    }
+                    case "toggleFocus":
+                        runOnUiThread(() -> {
+                            if (pageLoaded && webView != null) {
+                                webView.evaluateJavascript("window.__remoteToggleFocus && window.__remoteToggleFocus();", null);
+                            }
+                        });
+                        break;
+                }
+            }
+
+            @Override
+            public void playLocalAlbum(String albumId, int trackIndex) {
+                JSONObject album = libraryManager.findAlbum(albumId);
+                if (album == null) return;
+                String cover = libraryManager.getCoverDataUrl(albumId);
+                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, trackIndex, 0L, cover, "Local SD"));
+            }
+
+            @Override
+            public void playStreamingQueue(String source, JSONArray tracks, int startIndex, String albumTitle) {
+                String label = "spotify".equals(source) ? "Spotify" : ("ytm".equals(source) ? "YT Music" : "TIDAL");
+                String id = "spotify".equals(source) ? "spotify-queue" : ("ytm".equals(source) ? "ytm-queue" : "tidal-queue");
+                String firstArtist = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("artist", label)
+                        : label;
+                String firstArt = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("coverUrl", tracks.optJSONObject(0).optString("artworkUrl", ""))
+                        : "";
+                try {
+                    JSONObject album = new JSONObject();
+                    album.put("id", id);
+                    album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : label);
+                    album.put("artist", firstArtist);
+                    album.put("tracks", tracks);
+                    runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, 0L, firstArt, label));
+                } catch (Exception ignored) {
+                }
+            }
+        };
+    }
+
+    private JSONObject getRemoteStatusJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            boolean enabled = getSharedPreferences("spindeck_remote", MODE_PRIVATE).getBoolean("enabled", false);
+            boolean running = remoteServer != null && remoteServer.isRunning();
+            String ip = RemoteControlServer.getLocalIpAddress();
+            obj.put("enabled", enabled);
+            obj.put("running", running);
+            obj.put("port", RemoteControlServer.PORT);
+            obj.put("ip", ip);
+            obj.put("url", !ip.isEmpty() ? ("http://" + ip + ":" + RemoteControlServer.PORT) : "");
+            obj.put("error", remoteServer != null ? remoteServer.getLastError() : "");
+        } catch (Exception ignored) {
+        }
+        return obj;
     }
 
     private void showSpotifyLoginBrowser() {
@@ -963,6 +1142,36 @@ public class MainActivity extends Activity {
                 AmbientAudioEngine.releaseAll();
                 finishAndRemoveTask();
             });
+        }
+
+        @JavascriptInterface
+        public String getRemoteStatus() {
+            return getRemoteStatusJson().toString();
+        }
+
+        @JavascriptInterface
+        public String setRemoteEnabled(boolean enabled) {
+            getSharedPreferences("spindeck_remote", MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply();
+            if (remoteServer != null) {
+                if (enabled) remoteServer.start();
+                else remoteServer.stop();
+            }
+            return getRemoteStatusJson().toString();
+        }
+
+        @JavascriptInterface
+        public void syncRemoteShelf(String json) {
+            try {
+                remoteShelfCache = new JSONArray(json != null && !json.isEmpty() ? json : "[]");
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void syncRemoteUi(int dimmerPct, String viewMode, String activeSide) {
+            remoteDimmerPct = dimmerPct;
+            remoteViewMode = viewMode != null ? viewMode : "studio";
+            remoteActiveSide = activeSide != null ? activeSide : "A";
         }
 
         @JavascriptInterface
