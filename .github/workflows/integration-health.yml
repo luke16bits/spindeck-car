@@ -1,0 +1,152 @@
+name: Integration Health Monitor
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  check-integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check YouTube Music, TIDAL, and LRCLIB endpoints
+        id: health
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request, urllib.error
+
+          failures = []
+          notes = []
+
+          # 1. YouTube Music (InnerTube WEB_REMIX search)
+          try:
+              req = urllib.request.Request(
+                  "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+                  data=json.dumps({
+                      "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20250310.01.00", "hl": "pt", "gl": "BR"}},
+                      "query": "Hozier"
+                  }).encode(),
+                  headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0", "Origin": "https://music.youtube.com"},
+                  method="POST"
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  d = json.loads(r.read().decode())
+              if "contents" not in d:
+                  failures.append("YouTube Music (WEB_REMIX search): campo 'contents' ausente na resposta.")
+          except Exception as e:
+              failures.append(f"YouTube Music (WEB_REMIX search): {e}")
+
+          # 2. YouTube Music (InnerTube IOS player)
+          try:
+              req = urllib.request.Request(
+                  "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                  data=json.dumps({
+                      "context": {"client": {
+                          "clientName": "IOS", "clientVersion": "20.10.4", "deviceMake": "Apple",
+                          "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82",
+                          "hl": "pt", "gl": "BR"
+                      }},
+                      "videoId": "PVjiKRfKpPI",
+                      "contentCheckOk": True,
+                      "racyCheckOk": True
+                  }).encode(),
+                  headers={
+                      "Content-Type": "application/json",
+                      "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+                  },
+                  method="POST"
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  p = json.loads(r.read().decode())
+              ps = p.get("playabilityStatus", {})
+              status = ps.get("status", "")
+              if status == "OK":
+                  af = p.get("streamingData", {}).get("adaptiveFormats", [])
+                  au = [f for f in af if f.get("mimeType", "").startswith("audio/") and f.get("url")]
+                  if not au:
+                      failures.append("YouTube Music (IOS player): status=OK, mas nenhum stream de áudio direto retornado.")
+              elif status == "LOGIN_REQUIRED":
+                  notes.append("YT Music IOS player retornou LOGIN_REQUIRED no IP de datacenter do GitHub Actions (comum em IPs de nuvem; verifique no app).")
+              else:
+                  failures.append(f"YouTube Music (IOS player): status={status} reason={ps.get('reason', '')}")
+          except Exception as e:
+              failures.append(f"YouTube Music (IOS player): {e}")
+
+          # 3. TIDAL OpenID / OAuth endpoint
+          try:
+              req = urllib.request.Request(
+                  "https://login.tidal.com/.well-known/openid-configuration",
+                  headers={"User-Agent": "SpinDeck-HealthCheck/1.0"}
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  td = json.loads(r.read().decode())
+              if "authorization_endpoint" not in td:
+                  failures.append("TIDAL OAuth: authorization_endpoint ausente.")
+          except Exception as e:
+              failures.append(f"TIDAL OAuth: {e}")
+
+          # 4. LRCLIB Synced Lyrics API
+          try:
+              req = urllib.request.Request(
+                  "https://lrclib.net/api/get?track_name=Take+Me+To+Church&artist_name=Hozier",
+                  headers={"User-Agent": "SpinDeck-HealthCheck/1.0"}
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  ld = json.loads(r.read().decode())
+              if not ld.get("syncedLyrics"):
+                  failures.append("LRCLIB: resposta sem syncedLyrics.")
+          except Exception as e:
+              failures.append(f"LRCLIB: {e}")
+
+          print("Failures:", failures)
+          print("Notes:", notes)
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["GH_REPO"]
+          gh_headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "SpinDeck-HealthCheck"
+          }
+
+          def gh_req(url, method="GET", body=None):
+              req = urllib.request.Request(
+                  url,
+                  data=(json.dumps(body).encode() if body is not None else None),
+                  headers={**gh_headers, **({"Content-Type": "application/json"} if body is not None else {})},
+                  method=method
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  return json.loads(r.read().decode())
+
+          open_issues = gh_req(f"https://api.github.com/repos/{repo}/issues?state=open&labels=integration-alert")
+
+          if failures:
+              msg = "### Falhas detectadas pelo monitor automático\n\n" + "\n".join(f"- {f}" for f in failures)
+              if notes:
+                  msg += "\n\n### Observações\n" + "\n".join(f"- {n}" for n in notes)
+              if not open_issues:
+                  gh_req(f"https://api.github.com/repos/{repo}/issues", "POST", {
+                      "title": "[Alerta] Falha em integração do SpinDeck",
+                      "body": msg,
+                      "labels": ["integration-alert"]
+                  })
+              else:
+                  num = open_issues[0]["number"]
+                  gh_req(f"https://api.github.com/repos/{repo}/issues/{num}/comments", "POST", {"body": msg})
+              raise SystemExit(1)
+          else:
+              for iss in open_issues:
+                  num = iss["number"]
+                  gh_req(f"https://api.github.com/repos/{repo}/issues/{num}/comments", "POST", {
+                      "body": "Todas as integrações voltaram a responder normalmente."
+                  })
+                  gh_req(f"https://api.github.com/repos/{repo}/issues/{num}", "PATCH", {"state": "closed"})
+          PY

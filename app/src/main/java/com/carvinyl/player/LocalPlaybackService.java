@@ -35,6 +35,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -61,6 +63,7 @@ public class LocalPlaybackService extends Service {
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private TidalService tidalService;
+    private YouTubeMusicService ytmService;
     private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -220,6 +223,7 @@ public class LocalPlaybackService extends Service {
         instance = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         tidalService = new TidalService(this);
+        ytmService = new YouTubeMusicService(this);
         createChannel();
 
         mediaSession = new MediaSession(this, "SpinDeckLocal");
@@ -335,6 +339,7 @@ public class LocalPlaybackService extends Service {
         saveResumeStateAsync();
 
         String tidalTrackId = track.optString("tidalTrackId");
+        String ytmVideoId = track.optString("ytmVideoId");
         String uriStr = track.optString("uri");
 
         if (!tidalTrackId.isEmpty()) {
@@ -345,7 +350,7 @@ public class LocalPlaybackService extends Service {
                     String streamUrl = tidalService.resolveStreamUrl(tidalTrackId);
                     handler.post(() -> {
                         if (gen == loadGeneration) {
-                            openAndPrepareSource(streamUrl, true);
+                            openAndPrepareSource(streamUrl, true, null);
                         }
                     });
                 } catch (Exception e) {
@@ -361,11 +366,35 @@ public class LocalPlaybackService extends Service {
             return;
         }
 
+        if (!ytmVideoId.isEmpty()) {
+            updateSystemSession();
+            emitState();
+            bgExecutor.execute(() -> {
+                try {
+                    String streamUrl = ytmService.resolveStreamUrl(ytmVideoId);
+                    handler.post(() -> {
+                        if (gen == loadGeneration) {
+                            openAndPrepareSource(streamUrl, true, YouTubeMusicService.IOS_USER_AGENT);
+                        }
+                    });
+                } catch (Exception e) {
+                    handler.post(() -> {
+                        if (gen == loadGeneration) {
+                            isBufferingTrack = false;
+                            lastError = e.getMessage() != null ? e.getMessage() : "Erro ao carregar stream YT Music";
+                            emitState();
+                        }
+                    });
+                }
+            });
+            return;
+        }
+
         if (uriStr.isEmpty()) return;
-        openAndPrepareSource(uriStr, false);
+        openAndPrepareSource(uriStr, false, null);
     }
 
-    private void openAndPrepareSource(String sourceStr, boolean isHttpStream) {
+    private void openAndPrepareSource(String sourceStr, boolean isHttpStream, String httpUserAgent) {
         try {
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder()
@@ -374,7 +403,13 @@ public class LocalPlaybackService extends Service {
                     .build());
 
             if (isHttpStream) {
-                player.setDataSource(sourceStr);
+                if (httpUserAgent != null && !httpUserAgent.isEmpty()) {
+                    Map<String, String> hdrs = new HashMap<>();
+                    hdrs.put("User-Agent", httpUserAgent);
+                    player.setDataSource(this, Uri.parse(sourceStr), hdrs);
+                } else {
+                    player.setDataSource(sourceStr);
+                }
             } else {
                 Uri uri = Uri.parse(sourceStr);
                 File directFile = resolveSafFile(uri);
@@ -423,7 +458,7 @@ public class LocalPlaybackService extends Service {
                     currentIndex++;
                     pendingSeekMs = 0L;
                     playCurrentTrack();
-                } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id"))) {
+                } else if (autoAdvanceAlbum && currentAlbum != null && !"tidal-queue".equals(currentAlbum.optString("id")) && !"ytm-queue".equals(currentAlbum.optString("id"))) {
                     LocalLibraryManager lm = new LocalLibraryManager(this);
                     JSONObject nextAlb = lm.findNextAlbum(currentAlbum.optString("id"));
                     if (nextAlb != null) {
@@ -829,7 +864,7 @@ public class LocalPlaybackService extends Service {
         String cover = saved.optString("coverUrl", "");
         if (!cover.isEmpty() || ctx == null || album == null) return cover;
         String albumId = album.optString("id", "");
-        if (albumId.isEmpty() || "tidal-queue".equals(albumId)) return "";
+        if (albumId.isEmpty() || "tidal-queue".equals(albumId) || "ytm-queue".equals(albumId)) return "";
         File cov = new File(new File(ctx.getCacheDir(), "album_covers"), albumId + ".jpg");
         if (!cov.exists()) return "";
         try (FileInputStream fis = new FileInputStream(cov)) {

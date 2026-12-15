@@ -28,11 +28,19 @@
         </svg>
         <span>Deck</span>
       </button>
-      <button class="rail-btn" data-tab="tidal">
+      <button id="railTidalBtn" class="rail-btn hidden" data-tab="tidal">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
           <path d="M12 4.5L8.2 8.3 12 12.1 15.8 8.3 12 4.5zM4.4 8.3L8.2 12.1 12 8.3 8.2 4.5 4.4 8.3zm15.2 0L15.8 4.5 12 8.3 15.8 12.1 19.6 8.3zM12 12.1L8.2 15.9 12 19.7 15.8 15.9 12 12.1z"/>
         </svg>
         <span>TIDAL</span>
+      </button>
+      <button id="railYtmBtn" class="rail-btn hidden" data-tab="ytm">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9.5"/>
+          <circle cx="12" cy="12" r="5.5" stroke-width="1.4"/>
+          <polygon points="10.5,9.2 15.5,12 10.5,14.8" fill="currentColor" stroke="none"/>
+        </svg>
+        <span>YT Music</span>
       </button>
       <button class="rail-btn" data-tab="library">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1">
@@ -118,9 +126,10 @@
           <div id="errorBanner" class="error-banner hidden"></div>
 
           <div class="sleeve-actions">
-            <button id="btnQuickTidal" class="pill-action accent">TIDAL</button>
+            <button id="btnQuickTidal" class="pill-action accent hidden">TIDAL</button>
+            <button id="btnQuickYtm" class="pill-action accent hidden">YT Music</button>
             <button id="btnDeckSaveShelf" class="pill-action hidden" title="Salvar ou remover álbum na Estante">+ Estante</button>
-            <button id="btnDeckArtist" class="pill-action hidden" title="Ver álbuns do artista no TIDAL">Artista</button>
+            <button id="btnDeckArtist" class="pill-action hidden" title="Ver álbuns do artista">Artista</button>
           </div>
 
           <div id="trackCounterRow" class="track-counter hidden">
@@ -446,6 +455,35 @@
         </div>
       </section>
 
+      <!-- TAB: BUILT-IN YOUTUBE MUSIC -->
+      <section id="tab-ytm" class="tab-view tidal-view">
+        <div id="ytmBrowseBox" class="tidal-browse-box">
+          <div class="tidal-toolbar">
+            <div class="tidal-subtabs">
+              <button class="subtab-btn active" data-ytm-tab="favorites">Em Alta / Curtidas</button>
+              <button class="subtab-btn" data-ytm-tab="albums">Álbuns</button>
+              <button class="subtab-btn" data-ytm-tab="playlists">Playlists</button>
+              <button class="subtab-btn" data-ytm-tab="artists">Artistas</button>
+            </div>
+            <div class="tidal-search-wrap">
+              <input id="ytmSearchInput" class="search-input" type="text" placeholder="Buscar no YouTube Music..." />
+              <button id="btnYtmSearchClear" class="search-clear-btn hidden" title="Limpar busca">✕</button>
+            </div>
+            <button id="btnYtmSearch" class="action-btn primary">Buscar</button>
+          </div>
+          <div id="ytmArtistHeader" class="tidal-artist-header hidden">
+            <button id="btnYtmArtistBack" class="action-btn">← Voltar</button>
+            <img id="ytmArtistPic" class="tidal-artist-pic" src="" alt="" />
+            <div class="tidal-artist-meta">
+              <h3 id="ytmArtistName">Artista</h3>
+              <span id="ytmArtistSub">YouTube Music</span>
+            </div>
+          </div>
+          <div id="ytmStatus" class="library-status">Carregando...</div>
+          <div id="ytmContentGrid" class="tidal-content grid"></div>
+        </div>
+      </section>
+
       <!-- TAB: LYRICS (Floating Vinyl + Synced Lyrics) -->
       <section id="tab-lyrics" class="tab-view lyrics-view">
         <div class="lyrics-layout">
@@ -638,11 +676,22 @@
         <div class="settings-grid">
           <div class="setting-card">
             <h3>Conta TIDAL Integrada</h3>
-            <p>Faça login na aba <strong>TIDAL</strong> para navegar e tocar suas músicas direto aqui dentro, com streaming e capa em HD.</p>
+            <p>Conecte sua conta TIDAL para exibir o ícone no menu lateral e tocar suas músicas direto na vitrola HD.</p>
             <div class="setting-actions">
-              <button id="btnSettingsTidal" class="action-btn primary">Ir para TIDAL</button>
-              <button id="btnSettingsTidalSignOut" class="action-btn hidden">Desconectar conta TIDAL</button>
+              <button id="btnSettingsTidal" class="action-btn primary">Conectar TIDAL</button>
+              <button id="btnSettingsTidalSignOut" class="action-btn hidden">Desconectar TIDAL</button>
             </div>
+          </div>
+
+          <div class="setting-card">
+            <h3>YouTube Music (Sem Premium)</h3>
+            <p>Ative o catálogo público ou conecte sua conta Google. O ícone aparece no menu lateral somente quando ativo.</p>
+            <div class="setting-actions">
+              <button id="btnSettingsYtmGuest" class="action-btn primary">Ativar Catálogo Público</button>
+              <button id="btnSettingsYtmLogin" class="action-btn">Conectar Conta Google</button>
+              <button id="btnSettingsYtmSignOut" class="action-btn hidden">Desativar YT Music</button>
+            </div>
+            <div id="ytmSettingsStatus" class="status-note">Desativado (oculto do menu)</div>
           </div>
 
           <div class="setting-card">

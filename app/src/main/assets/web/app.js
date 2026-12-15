@@ -119,7 +119,25 @@
     actionSheetButtons: document.getElementById("actionSheetButtons"),
     tidalSearchInput: document.getElementById("tidalSearchInput"),
     btnTidalSearchClear: document.getElementById("btnTidalSearchClear"),
+    btnQuickTidal: document.getElementById("btnQuickTidal"),
+    btnQuickYtm: document.getElementById("btnQuickYtm"),
+    railTidalBtn: document.getElementById("railTidalBtn"),
+    railYtmBtn: document.getElementById("railYtmBtn"),
+    btnSettingsTidal: document.getElementById("btnSettingsTidal"),
     btnSettingsTidalSignOut: document.getElementById("btnSettingsTidalSignOut"),
+    btnSettingsYtmGuest: document.getElementById("btnSettingsYtmGuest"),
+    btnSettingsYtmLogin: document.getElementById("btnSettingsYtmLogin"),
+    btnSettingsYtmSignOut: document.getElementById("btnSettingsYtmSignOut"),
+    ytmSettingsStatus: document.getElementById("ytmSettingsStatus"),
+    ytmBrowseBox: document.getElementById("ytmBrowseBox"),
+    ytmArtistHeader: document.getElementById("ytmArtistHeader"),
+    ytmArtistPic: document.getElementById("ytmArtistPic"),
+    ytmArtistName: document.getElementById("ytmArtistName"),
+    ytmArtistSub: document.getElementById("ytmArtistSub"),
+    ytmStatus: document.getElementById("ytmStatus"),
+    ytmContentGrid: document.getElementById("ytmContentGrid"),
+    ytmSearchInput: document.getElementById("ytmSearchInput"),
+    btnYtmSearchClear: document.getElementById("btnYtmSearchClear"),
     appVersionLabel: document.getElementById("appVersionLabel"),
     perfStatusText: document.getElementById("perfStatusText"),
     btnCheckUpdate: document.getElementById("btnCheckUpdate"),
@@ -137,6 +155,12 @@
   let tidalTab = "favorites";
   let tidalCallbacks = new Map();
   let tidalReqSeq = 0;
+
+  let ytmAccount = { active: false, signedIn: false, mode: "off" };
+  let ytmTab = "favorites";
+  let ytmCallbacks = new Map();
+  let ytmReqSeq = 0;
+  let lastYtmNonArtistState = null;
 
   let isSeeking = false;
   let deckLyricsOpen = false;
@@ -221,6 +245,8 @@
     });
     if (tabName === "tidal" && tidalAccount.signedIn && els.tidalContentGrid.children.length === 0) {
       loadTidalTab(tidalTab);
+    } else if (tabName === "ytm" && ytmAccount.active && els.ytmContentGrid && els.ytmContentGrid.children.length === 0) {
+      loadYtmTab(ytmTab);
     } else if (tabName === "library") {
       if (libraryDirty) renderLibrary();
     } else if (tabName === "lyrics") {
@@ -238,8 +264,17 @@
   });
   const btnQuickLibrary = document.getElementById("btnQuickLibrary");
   if (btnQuickLibrary) btnQuickLibrary.addEventListener("click", () => openTab("library"));
-  document.getElementById("btnQuickTidal").addEventListener("click", () => openTab("tidal"));
-  document.getElementById("btnSettingsTidal").addEventListener("click", () => openTab("tidal"));
+  if (els.btnQuickTidal) els.btnQuickTidal.addEventListener("click", () => openTab("tidal"));
+  if (els.btnQuickYtm) els.btnQuickYtm.addEventListener("click", () => openTab("ytm"));
+  if (els.btnSettingsTidal) {
+    els.btnSettingsTidal.addEventListener("click", () => {
+      if (tidalAccount.signedIn) openTab("tidal");
+      else if (bridge) {
+        openTab("tidal");
+        bridge.loginTidal();
+      }
+    });
+  }
 
   // Toggle inline lyrics right beside the spinning vinyl!
   function setDeckLyrics(open) {
@@ -1438,6 +1473,11 @@
     const signed = !!tidalAccount.signedIn;
     els.tidalLoginBox.classList.toggle("hidden", signed);
     els.tidalBrowseBox.classList.toggle("hidden", !signed);
+    if (els.railTidalBtn) els.railTidalBtn.classList.toggle("hidden", !signed);
+    if (els.btnQuickTidal) els.btnQuickTidal.classList.toggle("hidden", !signed);
+    if (els.btnSettingsTidal) {
+      els.btnSettingsTidal.textContent = signed ? "Abrir TIDAL" : "Conectar TIDAL";
+    }
     if (els.btnSettingsTidalSignOut) {
       els.btnSettingsTidalSignOut.classList.toggle("hidden", !signed);
     }
@@ -1463,8 +1503,294 @@
     els.btnSettingsTidalSignOut.addEventListener("click", () => {
       if (bridge) bridge.logoutTidal();
       els.tidalContentGrid.innerHTML = "";
-      openTab("tidal");
+      if (document.getElementById("tab-tidal").classList.contains("active")) openTab("settings");
     });
+  }
+
+  // --- Built-in YouTube Music (InnerTube) ---
+  function fetchYtm(action, arg1, arg2) {
+    return new Promise((resolve) => {
+      if (!bridge || !bridge.fetchYtm) return resolve({ ok: false, error: "Bridge indisponível" });
+      const id = "y_" + (++ytmReqSeq);
+      ytmCallbacks.set(id, resolve);
+      bridge.fetchYtm(id, action, arg1 || "", arg2 || "");
+    });
+  }
+
+  window.__onSpinDeckYtmData = function (reqId, ok, dataOrErr) {
+    const fn = ytmCallbacks.get(reqId);
+    if (fn) {
+      ytmCallbacks.delete(reqId);
+      if (ok) fn({ ok: true, data: dataOrErr || {} });
+      else fn({ ok: false, error: dataOrErr || "Erro no YouTube Music" });
+    }
+  };
+
+  window.__onSpinDeckYtmStatus = function (status) {
+    ytmAccount = status || { active: false, signedIn: false, mode: "off" };
+    const active = !!ytmAccount.active;
+    const signed = !!ytmAccount.signedIn;
+    if (els.railYtmBtn) els.railYtmBtn.classList.toggle("hidden", !active);
+    if (els.btnQuickYtm) els.btnQuickYtm.classList.toggle("hidden", !active);
+    if (els.btnSettingsYtmGuest) els.btnSettingsYtmGuest.classList.toggle("hidden", active);
+    if (els.btnSettingsYtmSignOut) els.btnSettingsYtmSignOut.classList.toggle("hidden", !active);
+    if (els.btnSettingsYtmLogin) els.btnSettingsYtmLogin.textContent = signed ? "Reconectar Google" : "Conectar Conta Google";
+    if (els.ytmSettingsStatus) {
+      els.ytmSettingsStatus.textContent = signed
+        ? "Conectado à Conta Google (visível no menu)"
+        : (active ? "Catálogo Público ativo (visível no menu)" : "Desativado (oculto do menu)");
+    }
+    if (active && document.getElementById("tab-ytm") && document.getElementById("tab-ytm").classList.contains("active")) {
+      loadYtmTab(ytmTab);
+    }
+  };
+
+  window.__onSpinDeckYtmAuth = function (res) {
+    if (res && res.ok) {
+      showDeckToast("YouTube Music conectado!");
+      if (els.ytmContentGrid) els.ytmContentGrid.innerHTML = "";
+    }
+  };
+
+  if (els.btnSettingsYtmGuest) {
+    els.btnSettingsYtmGuest.addEventListener("click", () => {
+      if (bridge && bridge.setYtmGuest) bridge.setYtmGuest(true);
+      showDeckToast("YouTube Music adicionado ao menu");
+    });
+  }
+  if (els.btnSettingsYtmLogin) {
+    els.btnSettingsYtmLogin.addEventListener("click", () => {
+      if (bridge && bridge.loginYtm) bridge.loginYtm();
+    });
+  }
+  if (els.btnSettingsYtmSignOut) {
+    els.btnSettingsYtmSignOut.addEventListener("click", () => {
+      if (bridge && bridge.logoutYtm) bridge.logoutYtm();
+      if (els.ytmContentGrid) els.ytmContentGrid.innerHTML = "";
+      if (document.getElementById("tab-ytm").classList.contains("active")) openTab("settings");
+    });
+  }
+
+  function updateYtmSearchClearBtn() {
+    if (!els.btnYtmSearchClear || !els.ytmSearchInput) return;
+    els.btnYtmSearchClear.classList.toggle("hidden", els.ytmSearchInput.value.trim().length === 0);
+  }
+
+  function clearYtmSearchToAlbums() {
+    if (els.ytmSearchInput) els.ytmSearchInput.value = "";
+    updateYtmSearchClearBtn();
+    ytmTab = "albums";
+    document.querySelectorAll(".subtab-btn[data-ytm-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.ytmTab === "albums");
+    });
+    loadYtmTab("albums");
+  }
+
+  document.querySelectorAll(".subtab-btn[data-ytm-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      ytmTab = btn.dataset.ytmTab;
+      if (els.ytmSearchInput) els.ytmSearchInput.value = "";
+      updateYtmSearchClearBtn();
+      document.querySelectorAll(".subtab-btn[data-ytm-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      loadYtmTab(ytmTab);
+    });
+  });
+
+  const btnYtmSearch = document.getElementById("btnYtmSearch");
+  if (btnYtmSearch) {
+    btnYtmSearch.addEventListener("click", () => {
+      const q = els.ytmSearchInput.value.trim();
+      if (q) runYtmSearch(q);
+      else clearYtmSearchToAlbums();
+    });
+  }
+  if (els.ytmSearchInput) {
+    els.ytmSearchInput.addEventListener("input", updateYtmSearchClearBtn);
+    els.ytmSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const q = els.ytmSearchInput.value.trim();
+        if (q) runYtmSearch(q);
+        else clearYtmSearchToAlbums();
+      }
+    });
+  }
+  if (els.btnYtmSearchClear) els.btnYtmSearchClear.addEventListener("click", clearYtmSearchToAlbums);
+
+  const btnYtmArtistBack = document.getElementById("btnYtmArtistBack");
+  if (btnYtmArtistBack) {
+    btnYtmArtistBack.addEventListener("click", () => {
+      if (els.ytmArtistHeader) els.ytmArtistHeader.classList.add("hidden");
+      if (lastYtmNonArtistState && lastYtmNonArtistState.query) runYtmSearch(lastYtmNonArtistState.query);
+      else loadYtmTab(ytmTab);
+    });
+  }
+
+  function renderYtmTracks(tracks, label) {
+    els.ytmContentGrid.className = "tidal-content grid";
+    els.ytmContentGrid.innerHTML = "";
+    tracks.forEach((tr, idx) => {
+      const card = document.createElement("div");
+      card.className = "album-card media-card";
+      card.tabIndex = 0;
+      const img = document.createElement("img");
+      img.className = "album-cover";
+      img.src = tr.coverUrl || "";
+      img.alt = tr.title || "";
+      const info = document.createElement("div");
+      info.className = "album-info";
+      const tEl = document.createElement("div");
+      tEl.className = "album-title";
+      tEl.textContent = tr.title || "Faixa";
+      const sEl = document.createElement("div");
+      sEl.className = "album-sub";
+      sEl.textContent = tr.artist || "";
+      info.appendChild(tEl);
+      info.appendChild(sEl);
+      card.appendChild(img);
+      card.appendChild(info);
+      const playIt = () => {
+        if (bridge && bridge.playYtmQueue) {
+          bridge.playYtmQueue(JSON.stringify(tracks), idx, label || tr.album || "YouTube Music");
+          openTab("player");
+        }
+      };
+      card.addEventListener("click", playIt);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " " || e.keyCode === 23) {
+          e.preventDefault();
+          playIt();
+        }
+      });
+      els.ytmContentGrid.appendChild(card);
+    });
+  }
+
+  function renderYtmCollections(items, kind) {
+    els.ytmContentGrid.className = "tidal-content grid";
+    els.ytmContentGrid.innerHTML = "";
+    items.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "album-card media-card";
+      card.tabIndex = 0;
+      const img = document.createElement("img");
+      img.className = "album-cover" + (kind === "artist" ? " round-art" : "");
+      img.src = item.coverUrl || item.picture || "";
+      img.alt = item.title || item.name || "";
+      const info = document.createElement("div");
+      info.className = "album-info";
+      const tEl = document.createElement("div");
+      tEl.className = "album-title";
+      tEl.textContent = item.title || item.name || "Sem título";
+      const sEl = document.createElement("div");
+      sEl.className = "album-sub";
+      sEl.textContent = kind === "artist" ? "Artista · YT Music" : (item.artist || "YouTube Music");
+      info.appendChild(tEl);
+      info.appendChild(sEl);
+      card.appendChild(img);
+      card.appendChild(info);
+      const openIt = () => {
+        if (kind === "artist") openYtmArtist(item.id, item.name);
+        else openYtmCollection(item);
+      };
+      card.addEventListener("click", openIt);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " " || e.keyCode === 23) {
+          e.preventDefault();
+          openIt();
+        }
+      });
+      els.ytmContentGrid.appendChild(card);
+    });
+  }
+
+  async function openYtmCollection(item) {
+    if (!item || !item.id) return;
+    els.ytmStatus.textContent = "Abrindo " + (item.title || "álbum") + "...";
+    const res = await fetchYtm("collection", item.id, item.title || "");
+    if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
+      els.ytmStatus.textContent = res.error || "Nenhuma faixa encontrada.";
+      return;
+    }
+    const tracks = res.data.items;
+    if (bridge && bridge.playYtmQueue) {
+      bridge.playYtmQueue(JSON.stringify(tracks), 0, item.title || res.data.title || "YouTube Music");
+      openTab("player");
+    }
+  }
+
+  async function openYtmArtist(browseId, name) {
+    if (!browseId) return;
+    els.ytmStatus.textContent = "Carregando " + (name || "artista") + "...";
+    const res = await fetchYtm("artist_albums", browseId, name || "");
+    if (!res.ok || !res.data) {
+      els.ytmStatus.textContent = res.error || "Erro ao carregar artista.";
+      return;
+    }
+    const d = res.data;
+    if (els.ytmArtistHeader) {
+      els.ytmArtistHeader.classList.remove("hidden");
+      if (els.ytmArtistPic) els.ytmArtistPic.src = d.picture || "";
+      if (els.ytmArtistName) els.ytmArtistName.textContent = d.name || name || "Artista";
+      if (els.ytmArtistSub) els.ytmArtistSub.textContent = "YouTube Music";
+    }
+    if (Array.isArray(d.albums) && d.albums.length > 0) {
+      els.ytmStatus.textContent = d.albums.length + " álbuns encontrados";
+      renderYtmCollections(d.albums, "album");
+    } else if (Array.isArray(d.tracks) && d.tracks.length > 0) {
+      els.ytmStatus.textContent = d.tracks.length + " faixas encontradas";
+      renderYtmTracks(d.tracks, d.name || "YouTube Music");
+    } else {
+      els.ytmStatus.textContent = "Nenhum lançamento encontrado.";
+      els.ytmContentGrid.innerHTML = "";
+    }
+  }
+
+  async function loadYtmTab(tab) {
+    if (!ytmAccount.active) return;
+    if (els.ytmArtistHeader) els.ytmArtistHeader.classList.add("hidden");
+    lastYtmNonArtistState = { tab };
+    els.ytmStatus.textContent = "Carregando YouTube Music...";
+    els.ytmContentGrid.innerHTML = "";
+    const res = await fetchYtm(tab);
+    if (!res.ok || !res.data) {
+      els.ytmStatus.textContent = res.error || "Erro ao carregar YouTube Music.";
+      return;
+    }
+    const items = Array.isArray(res.data.items) ? res.data.items : [];
+    if (items.length === 0) {
+      els.ytmStatus.textContent = ytmAccount.signedIn ? "Nada encontrado na sua conta." : "Use a busca acima para encontrar qualquer música ou álbum.";
+      return;
+    }
+    if (tab === "favorites") {
+      els.ytmStatus.textContent = items.length + " músicas";
+      renderYtmTracks(items, ytmAccount.signedIn ? "Curtidas YT Music" : "Em Alta YT Music");
+    } else if (tab === "artists") {
+      els.ytmStatus.textContent = items.length + " artistas";
+      renderYtmCollections(items, "artist");
+    } else {
+      els.ytmStatus.textContent = items.length + (tab === "playlists" ? " playlists" : " álbuns");
+      renderYtmCollections(items, tab === "playlists" ? "playlist" : "album");
+    }
+  }
+
+  async function runYtmSearch(query) {
+    if (els.ytmArtistHeader) els.ytmArtistHeader.classList.add("hidden");
+    lastYtmNonArtistState = { query };
+    els.ytmStatus.textContent = 'Buscando "' + query + '" no YouTube Music...';
+    els.ytmContentGrid.innerHTML = "";
+    const res = await fetchYtm("search", query);
+    if (!res.ok || !res.data) {
+      els.ytmStatus.textContent = res.error || "Erro na busca.";
+      return;
+    }
+    const albums = Array.isArray(res.data.albums) ? res.data.albums : [];
+    const tracks = Array.isArray(res.data.tracks) ? res.data.tracks : [];
+    const artists = Array.isArray(res.data.artists) ? res.data.artists : [];
+    const total = albums.length + tracks.length + artists.length;
+    els.ytmStatus.textContent = total + ' resultados para "' + query + '"';
+    if (albums.length > 0) renderYtmCollections(albums, "album");
+    else if (tracks.length > 0) renderYtmTracks(tracks, "Busca: " + query);
+    else if (artists.length > 0) renderYtmCollections(artists, "artist");
   }
 
   function updateTidalSearchClearBtn() {
@@ -2073,6 +2399,8 @@
       const targetTrack = track.tracks[targetIdx];
       if (targetTrack && targetTrack.tidalTrackId) {
         bridge.playTidalQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "TIDAL");
+      } else if (targetTrack && targetTrack.ytmVideoId) {
+        bridge.playYtmQueueAt(JSON.stringify(track.tracks), targetIdx, 0, track.album || "YT Music");
       } else if (track.albumId) {
         bridge.playLocalAlbumAt(track.albumId, targetIdx, 0);
       }
@@ -2219,6 +2547,8 @@
         const nextItem = tgt.tracks[tgt.trackIndex];
         if (nextItem && nextItem.tidalTrackId) {
           bridge.playTidalQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "TIDAL");
+        } else if (nextItem && nextItem.ytmVideoId) {
+          bridge.playYtmQueueAt(JSON.stringify(tgt.tracks), tgt.trackIndex, tgt.seekSec, tgt.track.album || "YT Music");
         } else if (tgt.track && tgt.track.albumId) {
           bridge.playLocalAlbumAt(tgt.track.albumId, tgt.trackIndex, tgt.seekSec);
         }
@@ -2571,6 +2901,7 @@
       btn.addEventListener("click", () => {
         if (bridge) {
           if (t.tidalTrackId) bridge.playTidalQueue(JSON.stringify(track.tracks), idx, track.album);
+          else if (t.ytmVideoId) bridge.playYtmQueue(JSON.stringify(track.tracks), idx, track.album);
           else bridge.playLocalAlbum(track.albumId, idx);
         }
       });
@@ -2864,7 +3195,8 @@
 
   function updateActiveLyricLine(posSec) {
     if (parsedLrc.length === 0) return;
-    const baseOffset = currentState && currentState.activeKind === "tidal" ? 1.0 : 0.3;
+    const isStreaming = currentState && currentState.track && (currentState.track.tidalTrackId || currentState.track.ytmVideoId || currentState.track.sourceName === "TIDAL" || currentState.track.sourceName === "YT Music");
+    const baseOffset = isStreaming ? 1.0 : 0.3;
     const effPos = posSec + baseOffset + lyricsSyncOffset;
     let activeIdx = -1;
     for (let i = 0; i < parsedLrc.length; i++) {
@@ -3367,6 +3699,7 @@
         els.appVersionLabel.textContent = "v" + bridge.getAppVersion();
       }
       window.__onSpinDeckTidalStatus(JSON.parse(bridge.getTidalStatus()));
+      if (bridge.getYtmStatus) window.__onSpinDeckYtmStatus(JSON.parse(bridge.getYtmStatus()));
       applyState(JSON.parse(bridge.getState()));
       currentLibrary = JSON.parse(bridge.getLibrary());
       libraryDirty = true;

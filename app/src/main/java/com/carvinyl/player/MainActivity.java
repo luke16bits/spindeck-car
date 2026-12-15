@@ -18,6 +18,7 @@ import android.provider.DocumentsContract;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private LocalLibraryManager libraryManager;
     private TidalService tidalService;
+    private YouTubeMusicService ytmService;
     private AudioManager audioManager;
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -57,6 +59,7 @@ public class MainActivity extends Activity {
         AmbientAudioEngine.initFromPrefs(this);
         libraryManager = new LocalLibraryManager(this);
         tidalService = new TidalService(this);
+        ytmService = new YouTubeMusicService(this);
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF0B0A09);
@@ -80,6 +83,7 @@ public class MainActivity extends Activity {
                 pageLoaded = true;
                 pushCombinedState();
                 pushTidalStatus();
+                pushYtmStatus();
             }
         });
 
@@ -148,6 +152,51 @@ public class MainActivity extends Activity {
         JSONObject status = tidalService.getAccountStatus();
         String js = "window.__onSpinDeckTidalStatus && window.__onSpinDeckTidalStatus(" + status.toString() + ");";
         webView.evaluateJavascript(js, null);
+    }
+
+    private void pushYtmStatus() {
+        if (!pageLoaded || webView == null) return;
+        JSONObject status = ytmService.getAccountStatus();
+        String js = "window.__onSpinDeckYtmStatus && window.__onSpinDeckYtmStatus(" + status.toString() + ");";
+        webView.evaluateJavascript(js, null);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void showYtmLoginDialog() {
+        final android.app.AlertDialog[] dialogRef = new android.app.AlertDialog[1];
+        WebView authWeb = new WebView(this);
+        WebSettings ws = authWeb.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(authWeb, true);
+        authWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url != null && url.startsWith("https://music.youtube.com")) {
+                    String cookies = CookieManager.getInstance().getCookie("https://music.youtube.com");
+                    if (cookies != null && (cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID="))) {
+                        ytmService.saveCookies(cookies);
+                        pushYtmStatus();
+                        if (webView != null) {
+                            webView.evaluateJavascript("window.__onSpinDeckYtmAuth && window.__onSpinDeckYtmAuth({ok:true});", null);
+                        }
+                        if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    }
+                }
+            }
+        });
+        authWeb.loadUrl("https://accounts.google.com/ServiceLogin?continue=https://music.youtube.com/");
+        dialogRef[0] = new android.app.AlertDialog.Builder(this)
+                .setTitle("Conectar YouTube Music")
+                .setView(authWeb)
+                .setNegativeButton("Cancelar", (d, w) -> d.dismiss())
+                .create();
+        dialogRef[0].show();
+        if (dialogRef[0].getWindow() != null) {
+            dialogRef[0].getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            dialogRef[0].getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
 
     private JSONObject buildCombinedState() {
@@ -299,6 +348,7 @@ public class MainActivity extends Activity {
             }
             runOnUiThread(() -> {
                 pushTidalStatus();
+                pushYtmStatus();
                 if (pageLoaded && webView != null) {
                     webView.evaluateJavascript("window.__onSpinDeckTidalAuth && window.__onSpinDeckTidalAuth(" + res.toString() + ");", null);
                 }
@@ -462,6 +512,80 @@ public class MainActivity extends Activity {
                 album.put("tracks", tracks);
                 long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
                 runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, "", "TIDAL"));
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String getYtmStatus() {
+            return ytmService.getAccountStatus().toString();
+        }
+
+        @JavascriptInterface
+        public void setYtmGuest(boolean enabled) {
+            ytmService.setEnabled(enabled);
+            runOnUiThread(() -> pushYtmStatus());
+        }
+
+        @JavascriptInterface
+        public void loginYtm() {
+            runOnUiThread(() -> showYtmLoginDialog());
+        }
+
+        @JavascriptInterface
+        public void logoutYtm() {
+            CookieManager.getInstance().removeAllCookies(null);
+            ytmService.signOut();
+            runOnUiThread(() -> pushYtmStatus());
+        }
+
+        @JavascriptInterface
+        public void fetchYtm(String reqId, String action, String arg1, String arg2) {
+            bgExecutor.execute(() -> {
+                JSONObject data = null;
+                String err = null;
+                try {
+                    if ("favorites".equals(action)) data = ytmService.getFavorites();
+                    else if ("albums".equals(action)) data = ytmService.getAlbums();
+                    else if ("playlists".equals(action)) data = ytmService.getPlaylists();
+                    else if ("artists".equals(action)) data = ytmService.getFavoriteArtists();
+                    else if ("artist_albums".equals(action)) data = ytmService.getArtistPage(arg1, arg2);
+                    else if ("collection".equals(action)) data = ytmService.getCollectionTracks(arg1, arg2);
+                    else if ("search".equals(action)) data = ytmService.search(arg1);
+                } catch (Exception e) {
+                    err = e.getMessage() != null ? e.getMessage() : "Erro no YouTube Music";
+                }
+                final String payload = data != null ? data.toString() : "null";
+                final String finalErr = err;
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        String arg = finalErr == null ? payload : JSONObject.quote(finalErr);
+                        webView.evaluateJavascript(
+                                "window.__onSpinDeckYtmData && window.__onSpinDeckYtmData(" +
+                                        JSONObject.quote(reqId) + "," + (finalErr == null) + "," + arg + ");",
+                                null
+                        );
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void playYtmQueue(String tracksJson, int startIndex, String albumTitle) {
+            playYtmQueueAt(tracksJson, startIndex, 0.0, albumTitle);
+        }
+
+        @JavascriptInterface
+        public void playYtmQueueAt(String tracksJson, int startIndex, double seekSeconds, String albumTitle) {
+            try {
+                JSONArray tracks = new JSONArray(tracksJson);
+                JSONObject album = new JSONObject();
+                album.put("id", "ytm-queue");
+                album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : "YT Music");
+                album.put("artist", "YouTube Music");
+                album.put("tracks", tracks);
+                long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
+                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, "", "YT Music"));
             } catch (Exception ignored) {
             }
         }
