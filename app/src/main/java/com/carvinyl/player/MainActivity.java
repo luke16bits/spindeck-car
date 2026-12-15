@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private volatile int remoteDimmerPct = 10;
     private volatile String remoteViewMode = "studio";
     private volatile String remoteActiveSide = "A";
+    private volatile boolean remoteFocusMode = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -497,6 +498,7 @@ public class MainActivity extends Activity {
                     snap.put("dimmerPct", remoteDimmerPct);
                     snap.put("viewMode", remoteViewMode);
                     snap.put("activeSide", remoteActiveSide);
+                    snap.put("focusMode", remoteFocusMode);
                     snap.put("tidalConnected", tidalService.getAccountStatus().optBoolean("signedIn", false));
                     JSONObject ytmSt = ytmService.getAccountStatus();
                     snap.put("ytmConnected", ytmSt.optBoolean("enabled", false) || ytmSt.optBoolean("signedIn", false));
@@ -1168,10 +1170,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void syncRemoteUi(int dimmerPct, String viewMode, String activeSide) {
+        public void syncRemoteUi(int dimmerPct, String viewMode, String activeSide, boolean focusMode) {
             remoteDimmerPct = dimmerPct;
             remoteViewMode = viewMode != null ? viewMode : "studio";
             remoteActiveSide = activeSide != null ? activeSide : "A";
+            remoteFocusMode = focusMode;
         }
 
         @JavascriptInterface

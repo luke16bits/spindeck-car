@@ -238,6 +238,7 @@
           }
 
           if (s.activeSide) els.btnSide.textContent = "Lado " + s.activeSide;
+          els.btnFocus.classList.toggle("active", !!s.focusMode);
           document.querySelectorAll("[data-view]").forEach((b) => {
             b.classList.toggle("active", b.dataset.view === s.viewMode);
           });
@@ -392,6 +393,11 @@
         }
       }
 
+      function coverHtml(url) {
+        if (!url) return `<div style="width:100%;aspect-ratio:1/1;background:radial-gradient(circle,#2c2018 0%,#14100d 72%);display:flex;align-items:center;justify-content:center;color:rgba(255,140,59,0.45);font-size:1.8rem;">◎</div>`;
+        return `<img src="${esc(url)}" loading="lazy" alt="" onerror="this.outerHTML='<div style=\\'width:100%;aspect-ratio:1/1;background:radial-gradient(circle,#2c2018 0%,#14100d 72%);display:flex;align-items:center;justify-content:center;color:rgba(255,140,59,0.45);font-size:1.8rem;\\'>◎</div>'" />`;
+      }
+
       function renderAlbumGrid(albums) {
         if (!albums.length) {
           els.contentArea.innerHTML = '<div class="msg">Nenhum item encontrado.</div>';
@@ -404,7 +410,7 @@
           const card = document.createElement("div");
           card.className = "album-card";
           const cov = a.coverUrl || (a._kind === "local" ? "/api/cover?albumId=" + encodeURIComponent(a.id) : "");
-          card.innerHTML = `<img src="${esc(cov)}" loading="lazy" alt="" />
+          card.innerHTML = `${coverHtml(cov)}
             <div class="album-info">
               <div class="album-title">${esc(a.title || a.name)}</div>
               <div class="album-artist">${esc(a.artist || a._kind.toUpperCase())}</div>
@@ -427,7 +433,7 @@
         artists.forEach((ar) => {
           const card = document.createElement("div");
           card.className = "album-card";
-          card.innerHTML = `<img src="${esc(ar.pictureUrl || ar.coverUrl || "")}" loading="lazy" alt="" />
+          card.innerHTML = `${coverHtml(ar.pictureUrl || ar.coverUrl || "")}
             <div class="album-info">
               <div class="album-title">${esc(ar.name || ar.title)}</div>
               <div class="album-artist">Artista</div>

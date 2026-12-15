@@ -324,9 +324,7 @@
       if (currentState) updateActiveLyricLine(Number(currentState.positionSec || 0));
     }
     requestAnimationFrame(fitStageLayout);
-    if (bridge && bridge.syncRemoteUi) {
-      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
-    }
+    pushRemoteUiSync();
   }
   if (els.btnPureLyrics) {
     els.btnPureLyrics.addEventListener("click", () => {
@@ -356,8 +354,24 @@
   }
 
   // Focus / Screensaver Mode
+  function pushRemoteUiSync() {
+    if (!bridge || !bridge.syncRemoteUi) return;
+    let side = "A";
+    const tr = currentState && currentState.track ? currentState.track : null;
+    if (tr && Array.isArray(tr.tracks) && tr.tracks.length > 0 && typeof getSideMeta === "function") {
+      side = getSideMeta(tr.tracks, tr.trackIndex || 0).side || "A";
+    }
+    bridge.syncRemoteUi(
+      Number(els.dimmerBar ? els.dimmerBar.value : 10),
+      document.body.getAttribute("data-layout") || "studio",
+      side,
+      document.body.classList.contains("focus-mode")
+    );
+  }
+
   function setFocusMode(on) {
     document.body.classList.toggle("focus-mode", on);
+    pushRemoteUiSync();
     if (on) {
       openTab("player");
       bumpDimTimer();
@@ -366,9 +380,7 @@
       clearTimeout(dimTimer);
     }
     requestAnimationFrame(fitStageLayout);
-    if (bridge && bridge.syncRemoteUi) {
-      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
-    }
+    pushRemoteUiSync();
   }
   function bumpDimTimer() {
     document.body.classList.remove("controls-dimmed");
@@ -426,9 +438,7 @@
     const v = Number(els.dimmerBar.value);
     els.dimmerOverlay.style.opacity = String(v / 100);
     localStorage.setItem("spindeck_dimmer", String(v));
-    if (bridge && bridge.syncRemoteUi) {
-      bridge.syncRemoteUi(v, document.body.getAttribute("data-layout") || "studio", currentSide || "A");
-    }
+    pushRemoteUiSync();
   });
 
   // Room, Chassis, Layout
@@ -557,9 +567,7 @@
       }
     }
     requestAnimationFrame(fitStageLayout);
-    if (bridge && bridge.syncRemoteUi) {
-      bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), layout, typeof currentSide !== "undefined" ? currentSide : "A");
-    }
+    pushRemoteUiSync();
   }
 
   els.btnDockLayout.addEventListener("click", () => {
@@ -1930,18 +1938,19 @@
   if (bridge && bridge.syncRemoteShelf) {
     bridge.syncRemoteShelf(JSON.stringify(tidalShelfAlbums));
   }
-  if (bridge && bridge.syncRemoteUi) {
-    bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), document.body.getAttribute("data-layout") || "studio", typeof currentSide !== "undefined" ? currentSide : "A");
-  }
+  pushRemoteUiSync();
   window.__remoteSetDimmer = (pct) => {
     const v = Math.max(0, Math.min(75, Number(pct) || 0));
     if (els.dimmerBar) els.dimmerBar.value = v;
     if (els.dimmerOverlay) els.dimmerOverlay.style.opacity = String(v / 100);
     localStorage.setItem("spindeck_dimmer", String(v));
+    pushRemoteUiSync();
   };
   window.__remoteToggleSide = () => {
-    if (typeof flipSide === "function") flipSide();
-    else if (els.btnSideToggle) els.btnSideToggle.click();
+    if (typeof flipVinylSide === "function") {
+      flipVinylSide();
+      setTimeout(pushRemoteUiSync, 450);
+    }
   };
   window.__remoteSetViewMode = (mode) => {
     if (mode === "studio" || mode === "center" || mode === "pure") {
@@ -1950,7 +1959,7 @@
     }
   };
   window.__remoteToggleFocus = () => {
-    if (els.btnFocusMode) els.btnFocusMode.click();
+    setFocusMode(!document.body.classList.contains("focus-mode"));
   };
 
   function updateSpotifySearchClearBtn() {
@@ -3180,6 +3189,9 @@
           els.trackSidePill.classList.toggle("side-b", meta.side === "B");
         }
         if (els.labelSideBadge) els.labelSideBadge.textContent = meta.totalDiscs > 1 ? `D${meta.discNumber} · ${meta.side}` : ("SIDE " + meta.side);
+        if (bridge && bridge.syncRemoteUi) {
+          bridge.syncRemoteUi(Number(els.dimmerBar ? els.dimmerBar.value : 10), document.body.getAttribute("data-layout") || "studio", meta.side || "A", document.body.classList.contains("focus-mode"));
+        }
         if (els.btnFlipSide) {
           els.btnFlipSide.textContent = "SIDE " + meta.side;
           els.btnFlipSide.classList.toggle("side-b", meta.side === "B");
