@@ -92,6 +92,7 @@ public class LocalPlaybackService extends Service {
 
     private static volatile YtmWebBridge ytmWebBridge;
     private boolean isYtmWebMode = false;
+    private boolean isYtmUserPaused = false;
     private long ytmWebPosMs = 0L;
     private long ytmWebDurMs = 0L;
     private int ytmWebGen = 0;
@@ -105,6 +106,13 @@ public class LocalPlaybackService extends Service {
         if (svc == null) return;
         svc.handler.post(() -> {
             if (!svc.isYtmWebMode || gen != svc.ytmWebGen) return;
+            if (svc.isYtmUserPaused) {
+                if (playing && ytmWebBridge != null) ytmWebBridge.pause();
+                svc.isPlaying = false;
+                svc.isBufferingTrack = false;
+                svc.emitState();
+                return;
+            }
             svc.ytmWebPosMs = Math.max(0L, posMs);
             if (durMs > 0) svc.ytmWebDurMs = durMs;
             boolean stateChanged = (svc.isPlaying != playing) || !svc.isPrepared || svc.isBufferingTrack;
@@ -376,7 +384,6 @@ public class LocalPlaybackService extends Service {
         isPrepared = false;
         isPlaying = false;
         isBufferingTrack = true;
-        requestFocus();
         saveResumeStateAsync();
 
         String tidalTrackId = track.optString("tidalTrackId");
@@ -384,6 +391,7 @@ public class LocalPlaybackService extends Service {
         String uriStr = track.optString("uri");
 
         if (!tidalTrackId.isEmpty()) {
+            requestFocus();
             updateSystemSession();
             emitState();
             bgExecutor.execute(() -> {
@@ -410,7 +418,9 @@ public class LocalPlaybackService extends Service {
         if (!ytmVideoId.isEmpty()) {
             YtmWebBridge wb = ytmWebBridge;
             if (wb != null) {
+                abandonFocus();
                 isYtmWebMode = true;
+                isYtmUserPaused = false;
                 ytmWebGen++;
                 final int webGen = ytmWebGen;
                 ytmWebPosMs = pendingSeekMs;
@@ -444,6 +454,7 @@ public class LocalPlaybackService extends Service {
         }
 
         if (uriStr.isEmpty()) return;
+        requestFocus();
         openAndPrepareSource(uriStr, false, null);
     }
 
@@ -574,7 +585,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void togglePlayPause() {
-        if (player == null || !isPrepared) {
+        if ((!isYtmWebMode && player == null) || !isPrepared) {
             if (currentTracks.length() > 0) playCurrentTrack();
             return;
         }
@@ -584,6 +595,7 @@ public class LocalPlaybackService extends Service {
 
     private void pauseInternal() {
         if (isYtmWebMode && ytmWebBridge != null) {
+            isYtmUserPaused = true;
             ytmWebBridge.pause();
             isPlaying = false;
             isBufferingTrack = false;
@@ -611,7 +623,7 @@ public class LocalPlaybackService extends Service {
 
     private void resumeInternal() {
         if (isYtmWebMode && ytmWebBridge != null) {
-            requestFocus();
+            isYtmUserPaused = false;
             ytmWebBridge.play();
             isPlaying = true;
             updateSystemSession();
