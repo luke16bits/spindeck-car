@@ -584,8 +584,11 @@ public class MainActivity extends Activity {
                 album.put("title", albumTitle != null && !albumTitle.isEmpty() ? albumTitle : "YT Music");
                 album.put("artist", "YouTube Music");
                 album.put("tracks", tracks);
+                String firstArt = tracks.length() > 0 && tracks.optJSONObject(0) != null
+                        ? tracks.optJSONObject(0).optString("coverUrl", tracks.optJSONObject(0).optString("artworkUrl", ""))
+                        : "";
                 long seekMs = Math.max(0L, Math.round(seekSeconds * 1000.0));
-                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, "", "YT Music"));
+                runOnUiThread(() -> LocalPlaybackService.playAlbumAtMs(MainActivity.this, album, startIndex, seekMs, firstArt, "YT Music"));
             } catch (Exception ignored) {
             }
         }

@@ -1857,16 +1857,19 @@
   function buildTrackTidalAlbumObj(track) {
     if (!track) return null;
     const hasTidal = !!(track.tidalAlbumId || track.tidalTrackId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].tidalTrackId));
-    if (!hasTidal) return null;
-    const albId = track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId) || ("tidal-" + (track.album || track.title || "col").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+    const hasYtm = !!(track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId));
+    if (!hasTidal && !hasYtm) return null;
+    const prefix = hasYtm && !hasTidal ? "ytm-" : "tidal-";
+    const albId = track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId) || (prefix + (track.album || track.title || "col").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
     return {
       id: String(albId),
-      isTidal: true,
+      isTidal: hasTidal,
+      isYtm: hasYtm && !hasTidal,
       hasAlbumId: !!(track.tidalAlbumId || (track.tracks && track.tracks[0] && track.tracks[0].albumId)),
-      title: track.album || track.title || "Álbum TIDAL",
-      artist: track.artist || "TIDAL",
+      title: track.album || track.title || (hasYtm ? "YouTube Music" : "Álbum TIDAL"),
+      artist: track.artist || (hasYtm ? "YouTube Music" : "TIDAL"),
       artistId: track.artistId || (track.tracks && track.tracks[0] && track.tracks[0].artistId) || "",
-      coverUrl: track.artworkUrl || "",
+      coverUrl: track.artworkUrl || (track.tracks && track.tracks[0] && track.tracks[0].coverUrl) || "",
       trackCount: Array.isArray(track.tracks) ? track.tracks.length : 1,
       tracks: Array.isArray(track.tracks) ? track.tracks : []
     };
@@ -1883,10 +1886,11 @@
     } else {
       tidalShelfAlbums.unshift({
         id: String(albObj.id),
-        isTidal: true,
+        isTidal: !albObj.isYtm,
+        isYtm: !!albObj.isYtm,
         hasAlbumId: albObj.hasAlbumId !== false,
-        title: albObj.title || "Álbum TIDAL",
-        artist: albObj.artist || "TIDAL",
+        title: albObj.title || "Álbum",
+        artist: albObj.artist || "",
         artistId: albObj.artistId || "",
         coverUrl: albObj.coverUrl || "",
         trackCount: albObj.trackCount || (Array.isArray(albObj.tracks) ? albObj.tracks.length : 0),
@@ -2598,7 +2602,8 @@
         els.btnDeckSaveShelf.classList.toggle("active", saved);
       }
     }
-    const canArtist = !!(track && (track.artist || track.artistId) && tidalAccount && tidalAccount.signedIn);
+    const isYtmTrack = !!(track && (track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId)));
+    const canArtist = !!(track && (track.artist || track.artistId) && ((isYtmTrack && ytmAccount.active) || (!isYtmTrack && tidalAccount && tidalAccount.signedIn)));
     if (els.btnDeckArtist) {
       els.btnDeckArtist.classList.toggle("hidden", !canArtist);
     }
@@ -2616,6 +2621,13 @@
   function triggerCurrentArtistView() {
     const track = currentState && currentState.track ? currentState.track : null;
     if (!track || (!track.artist && !track.artistId)) return;
+    const isYtmTrack = !!(track.sourceName === "YT Music" || track.ytmVideoId || (Array.isArray(track.tracks) && track.tracks[0] && track.tracks[0].ytmVideoId));
+    if (isYtmTrack && ytmAccount.active) {
+      openTab("ytm");
+      if (track.artistId) openYtmArtist(track.artistId, track.artist || "");
+      else if (track.artist) runYtmSearch(track.artist);
+      return;
+    }
     openTidalArtistPage(track.artistId || "", track.artist || "");
   }
   if (els.btnDeckArtist) els.btnDeckArtist.addEventListener("click", triggerCurrentArtistView);
@@ -2936,7 +2948,7 @@
     libraryDirty = false;
     updateLibrarySummary();
     const localAlbums = (Array.isArray(currentLibrary.albums) ? currentLibrary.albums : []).map((a) => ({ ...a, isTidal: false }));
-    const savedTidal = tidalShelfAlbums.map((a) => ({ ...a, isTidal: true }));
+    const savedTidal = tidalShelfAlbums.map((a) => ({ ...a, isTidal: !a.isYtm }));
     let combined = shelfFilter === "local"
       ? localAlbums
       : (shelfFilter === "tidal" ? savedTidal : localAlbums.concat(savedTidal));
@@ -3073,7 +3085,12 @@
       card.appendChild(sub);
 
       const playAlbum = () => {
-        if (album.isTidal) {
+        if (album.isYtm) {
+          if (Array.isArray(album.tracks) && album.tracks.length > 0 && bridge && bridge.playYtmQueue) {
+            bridge.playYtmQueue(JSON.stringify(album.tracks), 0, album.title);
+            openTab("player");
+          }
+        } else if (album.isTidal) {
           if (album.hasAlbumId && album.id && !album.id.startsWith("tidal-")) {
             openTidalCollection("album", album.id, album.title);
           } else if (Array.isArray(album.tracks) && album.tracks.length > 0 && bridge) {
@@ -3088,10 +3105,10 @@
 
       const openMenu = () => {
         const acts = [{ label: "▶ Tocar disco na vitrola", primary: true, onClick: playAlbum }];
-        if (album.artist && tidalAccount && tidalAccount.signedIn) {
+        if (album.artist && tidalAccount && tidalAccount.signedIn && !album.isYtm) {
           acts.push({ label: `👤 Ver álbuns de ${album.artist} no TIDAL`, onClick: () => openTidalArtistPage(album.artistId || "", album.artist) });
         }
-        if (album.isTidal) {
+        if (album.isTidal || album.isYtm) {
           acts.push({ label: "🗑 Remover da Estante", onClick: () => toggleTidalShelfAlbum(album) });
         }
         openActionSheet(album.title || album.folderName, album.artist || "", acts);

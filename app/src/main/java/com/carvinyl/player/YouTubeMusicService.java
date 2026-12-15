@@ -7,9 +7,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -18,6 +20,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +44,7 @@ public class YouTubeMusicService {
     private static final String KEY_COOKIES = "ytm_cookies";
 
     private final SharedPreferences prefs;
+    private final File cacheDir;
 
     private static final int PROXY_CHUNK_BYTES = 512 * 1024;
     private static ServerSocket proxyServer;
@@ -48,11 +53,14 @@ public class YouTubeMusicService {
     private static final Map<String, StreamEntry> streamCache = new ConcurrentHashMap<>();
 
     private static class StreamEntry {
-        final String url;
+        final File file;
         final long contentLength;
         final String mimeType;
-        StreamEntry(String url, long contentLength, String mimeType) {
-            this.url = url;
+        volatile long downloadedBytes = 0;
+        volatile boolean done = false;
+        volatile boolean failed = false;
+        StreamEntry(File file, long contentLength, String mimeType) {
+            this.file = file;
             this.contentLength = contentLength;
             this.mimeType = mimeType;
         }
@@ -60,6 +68,7 @@ public class YouTubeMusicService {
 
     public YouTubeMusicService(Context ctx) {
         this.prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.cacheDir = ctx.getCacheDir();
     }
 
     public boolean isEnabled() {
@@ -269,10 +278,99 @@ public class YouTubeMusicService {
             clen = Long.parseLong(bestFmt.optString("contentLength", "0"));
         } catch (Exception ignored) {
         }
+        if (clen <= 0) clen = probeContentLength(rawUrl);
         String mime = bestFmt.optString("mimeType", "audio/mp4").split(";")[0].trim();
         ensureProxyStarted();
-        streamCache.put(videoId, new StreamEntry(rawUrl, clen, mime));
+
+        File finalFile = new File(cacheDir, "ytm_" + videoId.replaceAll("[^a-zA-Z0-9_-]", "") + ".m4a");
+        if (finalFile.exists() && finalFile.length() > 0 && (clen <= 0 || finalFile.length() == clen)) {
+            StreamEntry cached = new StreamEntry(finalFile, finalFile.length(), mime);
+            cached.downloadedBytes = finalFile.length();
+            cached.done = true;
+            streamCache.put(videoId, cached);
+            return "http://127.0.0.1:" + proxyPort + "/ytm?v=" + videoId;
+        }
+
+        pruneOldYtmCache(finalFile.getName());
+        StreamEntry entry = new StreamEntry(finalFile, clen, mime);
+        streamCache.put(videoId, entry);
+        proxyPool.execute(() -> downloadChunkedToFile(rawUrl, entry));
+        long waitEnd = System.currentTimeMillis() + 2500;
+        while (entry.downloadedBytes < 32768 && !entry.done && !entry.failed && System.currentTimeMillis() < waitEnd) {
+            try { Thread.sleep(30); } catch (InterruptedException ignored) {}
+        }
+        if (entry.failed && entry.downloadedBytes == 0) {
+            throw new Exception("YT Music: falha ao baixar áudio");
+        }
         return "http://127.0.0.1:" + proxyPort + "/ytm?v=" + videoId;
+    }
+
+    private void pruneOldYtmCache(String keepName) {
+        try {
+            File[] files = cacheDir.listFiles((dir, name) -> name.startsWith("ytm_") && name.endsWith(".m4a") && !name.equals(keepName));
+            if (files != null && files.length > 3) {
+                Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+                for (int i = 0; i < files.length - 3; i++) files[i].delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void downloadChunkedToFile(String urlStr, StreamEntry entry) {
+        long total = entry.contentLength;
+        try (RandomAccessFile raf = new RandomAccessFile(entry.file, "rw")) {
+            raf.setLength(0);
+            long pos = 0;
+            byte[] buf = new byte[16384];
+            while (total <= 0 || pos < total) {
+                long chunkEnd = pos + PROXY_CHUNK_BYTES - 1;
+                if (total > 0 && chunkEnd >= total) chunkEnd = total - 1;
+                boolean chunkOk = false;
+                for (int attempt = 0; attempt < 3 && !chunkOk; attempt++) {
+                    HttpURLConnection up = null;
+                    try {
+                        up = (HttpURLConnection) new URL(urlStr).openConnection();
+                        up.setConnectTimeout(10000);
+                        up.setReadTimeout(15000);
+                        up.setRequestProperty("User-Agent", IOS_USER_AGENT);
+                        up.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
+                        int code = up.getResponseCode();
+                        if (code >= 200 && code < 300) {
+                            long chunkWritten = 0;
+                            raf.seek(pos);
+                            try (InputStream is = up.getInputStream()) {
+                                int n;
+                                while ((n = is.read(buf)) != -1) {
+                                    raf.write(buf, 0, n);
+                                    chunkWritten += n;
+                                    entry.downloadedBytes = Math.max(entry.downloadedBytes, pos + chunkWritten);
+                                }
+                            }
+                            if (chunkWritten > 0) {
+                                pos += chunkWritten;
+                                chunkOk = true;
+                                if (total <= 0 && chunkWritten < PROXY_CHUNK_BYTES) {
+                                    total = pos;
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (up != null) up.disconnect();
+                    }
+                    if (!chunkOk) {
+                        try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+                    }
+                }
+                if (!chunkOk) {
+                    entry.failed = true;
+                    return;
+                }
+            }
+            entry.done = true;
+        } catch (Exception e) {
+            entry.failed = true;
+        }
     }
 
     private static synchronized void ensureProxyStarted() throws Exception {
@@ -294,7 +392,7 @@ public class YouTubeMusicService {
 
     private static void handleProxyClient(Socket sock) {
         try (Socket s = sock) {
-            s.setSoTimeout(20000);
+            s.setSoTimeout(30000);
             BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
             String reqLine = br.readLine();
             if (reqLine == null || reqLine.isEmpty()) return;
@@ -321,7 +419,6 @@ public class YouTubeMusicService {
             }
 
             long total = entry.contentLength;
-            if (total <= 0) total = probeContentLength(entry.url);
             long start = 0;
             long end = total > 0 ? total - 1 : -1;
             boolean partial = false;
@@ -349,33 +446,28 @@ public class YouTubeMusicService {
 
             if ("HEAD".equalsIgnoreCase(method)) return;
 
-            long pos = start;
-            byte[] buf = new byte[16384];
-            while (end < 0 || pos <= end) {
-                long chunkEnd = pos + PROXY_CHUNK_BYTES - 1;
-                if (end >= 0 && chunkEnd > end) chunkEnd = end;
-                HttpURLConnection up = (HttpURLConnection) new URL(entry.url).openConnection();
-                up.setConnectTimeout(10000);
-                up.setReadTimeout(15000);
-                up.setRequestProperty("User-Agent", IOS_USER_AGENT);
-                up.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
-                int code = up.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    up.disconnect();
-                    break;
-                }
-                long copied = 0;
-                try (InputStream is = up.getInputStream()) {
-                    int n;
-                    while ((n = is.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        copied += n;
+            try (RandomAccessFile raf = new RandomAccessFile(entry.file, "r")) {
+                long pos = start;
+                byte[] buf = new byte[16384];
+                while (end < 0 || pos <= end) {
+                    long avail = entry.downloadedBytes;
+                    if (pos >= avail) {
+                        if (entry.done || entry.failed) break;
+                        Thread.sleep(30);
+                        continue;
                     }
+                    int toRead = (int) Math.min(buf.length, avail - pos);
+                    if (end >= 0) toRead = (int) Math.min(toRead, end - pos + 1);
+                    raf.seek(pos);
+                    int n = raf.read(buf, 0, toRead);
+                    if (n <= 0) {
+                        if (entry.done || entry.failed) break;
+                        Thread.sleep(30);
+                        continue;
+                    }
+                    out.write(buf, 0, n);
+                    pos += n;
                 }
-                up.disconnect();
-                if (copied <= 0) break;
-                pos += copied;
-                if (end < 0 && copied < PROXY_CHUNK_BYTES) break;
             }
             out.flush();
         } catch (Exception ignored) {

@@ -742,6 +742,7 @@ public class LocalPlaybackService extends Service {
         }
 
         String art = track.optString("artworkUrl");
+        if (art.isEmpty()) art = track.optString("coverUrl");
         if (art.isEmpty()) art = currentCoverUrl;
         String albName = track.optString("album");
         if (albName.isEmpty()) albName = currentAlbum.optString("title");
