@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private volatile String activeYtmVideoId = "";
     private volatile long pendingYtmSeekMs = 0L;
     private volatile float pendingYtmPitch = 1.0f;
+    private volatile boolean ytmPageReady = false;
     private LocalLibraryManager libraryManager;
     private TidalService tidalService;
     private YouTubeMusicService ytmService;
@@ -126,6 +127,7 @@ public class MainActivity extends Activity {
             @Override
             public void stop() {
                 activeYtmGen = 0;
+                ytmPageReady = false;
                 mainHandler.post(() -> {
                     if (ytmWebPlayer != null) {
                         ytmWebPlayer.evaluateJavascript("if(window.__sdTimer){clearInterval(window.__sdTimer);window.__sdTimer=null;}", null);
@@ -170,7 +172,12 @@ public class MainActivity extends Activity {
                 @Override
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                     String u = request.getUrl().toString();
-                    if (u.contains("doubleclick.net") || u.contains("googleadservices.com") || u.contains("/pagead/")) {
+                    String low = u.toLowerCase(java.util.Locale.US);
+                    if (low.contains("doubleclick.net") || low.contains("googleadservices.com") || low.contains("/pagead/")
+                            || low.contains("ytimg.com/") || low.contains("ggpht.com/") || low.contains("googleusercontent.com/")
+                            || low.endsWith(".woff2") || low.endsWith(".woff") || low.endsWith(".ttf")
+                            || low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg")
+                            || low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".svg") || low.endsWith(".ico")) {
                         return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                     }
                     return super.shouldInterceptRequest(view, request);
@@ -179,39 +186,54 @@ public class MainActivity extends Activity {
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     if (activeYtmGen == 0 || url == null || !url.contains("youtube.com/watch")) return;
-                    int curGen = activeYtmGen;
-                    String expectedVid = activeYtmVideoId.replace("'", "");
-                    double seekSec = pendingYtmSeekMs / 1000.0;
-                    float curPitch = pendingYtmPitch;
-                    String script =
-                            "(function(){" +
-                            "if(window.__sdTimer)clearInterval(window.__sdTimer);" +
-                            "window.__sdPaused=false;" +
-                            "var seekDone=false,lastEnded=false,adWasShowing=false,expId='" + expectedVid + "';" +
-                            "window.__sdTimer=setInterval(function(){" +
-                            "var v=document.querySelector('video');" +
-                            "var mp=document.querySelector('#movie_player,.html5-video-player');" +
-                            "var isAd=!!(mp&&(mp.classList.contains('ad-showing')||mp.classList.contains('ad-interrupting')));" +
-                            "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(skip)skip.click();" +
-                            "if(!v)return;" +
-                            "if(expId&&location.search.indexOf('v=')>=0&&location.search.indexOf(expId)<0){v.muted=true;v.pause();if(!lastEnded){lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",0,0,false,true);}return;}" +
-                            "if(window.__sdPaused){v.muted=true;if(!v.paused)v.pause();SpinDeckYtmTick.onTick(" + curGen + ",Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,false,false);return;}" +
-                            "if(isAd){adWasShowing=true;v.muted=true;try{v.playbackRate=16.0;}catch(e){}if(isFinite(v.duration)&&v.duration>0.2){try{if(v.currentTime<v.duration-0.15)v.currentTime=v.duration-0.05;if(v.paused)v.play().catch(function(){});}catch(e){}}return;}" +
-                            "if(adWasShowing){adWasShowing=false;v.muted=false;if(v.paused)v.play().catch(function(){});return;}" +
-                            "v.muted=false;v.preservesPitch=false;if(Math.abs(v.playbackRate-" + curPitch + ")>0.005)v.playbackRate=" + curPitch + ";" +
-                            "if(!seekDone && " + seekSec + ">1 && v.readyState>=1 && isFinite(v.duration)){v.currentTime=" + seekSec + ";seekDone=true;}" +
-                            "var dur=isFinite(v.duration)?Math.round(v.duration*1000):0;" +
-                            "var pos=isFinite(v.currentTime)?Math.round(v.currentTime*1000):0;" +
-                            "if(!lastEnded && (v.ended || (dur>5000 && pos>=dur-450))){v.muted=true;v.pause();lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",dur,dur,false,true);return;}" +
-                            "if(v.paused && !v.ended && !lastEnded){v.play().catch(function(){});}" +
-                            "if(!lastEnded)SpinDeckYtmTick.onTick(" + curGen + ",pos,dur,!v.paused,false);" +
-                            "},200);})();";
-                    view.evaluateJavascript(script, null);
+                    ytmPageReady = true;
+                    attachYtmControllerJs(view, activeYtmGen, activeYtmVideoId, pendingYtmSeekMs, pendingYtmPitch, false);
                 }
             });
         }
-        ytmWebPlayer.stopLoading();
-        ytmWebPlayer.loadUrl("https://music.youtube.com/watch?v=" + android.net.Uri.encode(videoId));
+        if (ytmPageReady) {
+            attachYtmControllerJs(ytmWebPlayer, gen, videoId, seekMs, pitch, true);
+        } else {
+            ytmWebPlayer.stopLoading();
+            ytmWebPlayer.loadUrl("https://music.youtube.com/watch?v=" + android.net.Uri.encode(videoId));
+        }
+    }
+
+    private void attachYtmControllerJs(WebView view, int curGen, String videoId, long seekMs, float curPitch, boolean useLoadVideoById) {
+        String expectedVid = videoId.replace("'", "");
+        double seekSec = seekMs / 1000.0;
+        String switchCode = useLoadVideoById
+                ? "var mp0=document.querySelector('#movie_player');" +
+                  "if(mp0&&typeof mp0.loadVideoById==='function'){mp0.loadVideoById({videoId:'" + expectedVid + "',startSeconds:" + seekSec + "});}else{window.location.href='https://music.youtube.com/watch?v=" + expectedVid + "';return;}"
+                : "";
+        String script =
+                "(function(){" +
+                "if(window.__sdTimer)clearInterval(window.__sdTimer);" +
+                "window.__sdPaused=false;" +
+                switchCode +
+                "var seekDone=" + (useLoadVideoById ? "true" : "false") + ",lastEnded=false,adWasShowing=false,sawExpected=false,expId='" + expectedVid + "';" +
+                "window.__sdTimer=setInterval(function(){" +
+                "var v=document.querySelector('video');" +
+                "var mp=document.querySelector('#movie_player,.html5-video-player');" +
+                "var isAd=!!(mp&&(mp.classList.contains('ad-showing')||mp.classList.contains('ad-interrupting')));" +
+                "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(skip)skip.click();" +
+                "if(!v)return;" +
+                "var vd=(mp&&typeof mp.getVideoData==='function')?mp.getVideoData():null;" +
+                "var curVid=(vd&&vd.video_id)?vd.video_id:'';" +
+                "if(curVid===expId)sawExpected=true;" +
+                "if(!isAd&&sawExpected&&curVid&&curVid!==expId){v.muted=true;v.pause();if(!lastEnded){lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",0,0,false,true);}return;}" +
+                "if(window.__sdPaused){v.muted=true;if(!v.paused)v.pause();SpinDeckYtmTick.onTick(" + curGen + ",Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,false,false);return;}" +
+                "if(isAd){adWasShowing=true;v.muted=true;try{v.playbackRate=16.0;}catch(e){}if(isFinite(v.duration)&&v.duration>0.2){try{if(v.currentTime<v.duration-0.15)v.currentTime=v.duration-0.05;if(v.paused)v.play().catch(function(){});}catch(e){}}return;}" +
+                "if(adWasShowing){adWasShowing=false;v.muted=false;if(v.paused)v.play().catch(function(){});return;}" +
+                "v.muted=false;v.preservesPitch=false;if(Math.abs(v.playbackRate-" + curPitch + ")>0.005)v.playbackRate=" + curPitch + ";" +
+                "if(!seekDone && " + seekSec + ">1 && v.readyState>=1 && isFinite(v.duration)){v.currentTime=" + seekSec + ";seekDone=true;}" +
+                "var dur=isFinite(v.duration)?Math.round(v.duration*1000):0;" +
+                "var pos=isFinite(v.currentTime)?Math.round(v.currentTime*1000):0;" +
+                "if(!lastEnded && (v.ended || (dur>5000 && pos>=dur-450))){v.muted=true;v.pause();lastEnded=true;SpinDeckYtmTick.onTick(" + curGen + ",dur,dur,false,true);return;}" +
+                "if(v.paused && !v.ended && !lastEnded){v.play().catch(function(){});}" +
+                "if(!lastEnded)SpinDeckYtmTick.onTick(" + curGen + ",pos,dur,!v.paused,false);" +
+                "},200);})();";
+        view.evaluateJavascript(script, null);
     }
 
     @Override

@@ -97,6 +97,52 @@ public class LocalPlaybackService extends Service {
     private long ytmWebDurMs = 0L;
     private int ytmWebGen = 0;
 
+    private final Runnable idleCacheCleanup = () -> bgExecutor.execute(() -> {
+        if (isPlaying) return;
+        try {
+            File cache = getCacheDir();
+            File[] list = cache.listFiles();
+            if (list != null) {
+                for (File f : list) {
+                    String n = f.getName();
+                    if (n.startsWith("ytm") && (n.endsWith(".m4a") || n.endsWith(".part"))) {
+                        f.delete();
+                    }
+                }
+            }
+            // Keep album_covers cache under 20 MB by trimming oldest
+            File covDir = new File(cache, "album_covers");
+            File[] covs = covDir.listFiles();
+            if (covs != null && covs.length > 60) {
+                java.util.Arrays.sort(covs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                for (int i = 0; i < covs.length - 60; i++) covs[i].delete();
+            }
+        } catch (Exception ignored) {
+        }
+        if (isYtmWebMode && !isPlaying && ytmWebBridge != null) {
+            ytmWebBridge.stop();
+        }
+    });
+
+    private void scheduleIdleCacheCleanup() {
+        handler.removeCallbacks(idleCacheCleanup);
+        handler.postDelayed(idleCacheCleanup, 3 * 60 * 1000L);
+    }
+
+    private void cancelIdleCacheCleanup() {
+        handler.removeCallbacks(idleCacheCleanup);
+    }
+
+    private void prefetchNextTrackIfStreaming() {
+        if (currentIndex + 1 >= currentTracks.length()) return;
+        JSONObject next = currentTracks.optJSONObject(currentIndex + 1);
+        if (next == null) return;
+        String nextTidalId = next.optString("tidalTrackId");
+        if (!nextTidalId.isEmpty()) {
+            bgExecutor.execute(() -> tidalService.prefetchStreamUrl(nextTidalId));
+        }
+    }
+
     public static void setYtmWebBridge(YtmWebBridge b) {
         ytmWebBridge = b;
     }
@@ -374,6 +420,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void playCurrentTrack() {
+        cancelIdleCacheCleanup();
         if (currentTracks == null || currentIndex < 0 || currentIndex >= currentTracks.length()) return;
         JSONObject track = currentTracks.optJSONObject(currentIndex);
         if (track == null) return;
@@ -516,6 +563,7 @@ public class LocalPlaybackService extends Service {
                 updateSystemSession();
                 emitState();
                 saveResumeStateAsync();
+                prefetchNextTrackIfStreaming();
             });
             player.setOnCompletionListener(mp -> handleTrackCompleted());
             player.setOnErrorListener((mp, what, extra) -> {
@@ -602,6 +650,7 @@ public class LocalPlaybackService extends Service {
             saveResumeStateSync();
             updateSystemSession();
             emitState();
+            scheduleIdleCacheCleanup();
         } else if (player != null && isPrepared && isPlaying) {
             try {
                 player.pause();
@@ -612,6 +661,7 @@ public class LocalPlaybackService extends Service {
             saveResumeStateSync();
             updateSystemSession();
             emitState();
+            scheduleIdleCacheCleanup();
         } else if (isBufferingTrack) {
             loadGeneration++;
             isBufferingTrack = false;
@@ -622,6 +672,7 @@ public class LocalPlaybackService extends Service {
     }
 
     private void resumeInternal() {
+        cancelIdleCacheCleanup();
         if (isYtmWebMode && ytmWebBridge != null) {
             isYtmUserPaused = false;
             ytmWebBridge.play();
@@ -698,6 +749,7 @@ public class LocalPlaybackService extends Service {
         updateSystemSession();
         emitState();
         stopForeground(true);
+        scheduleIdleCacheCleanup();
         stopSelf();
     }
 

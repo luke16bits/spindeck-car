@@ -467,7 +467,40 @@ public class TidalService {
         return out;
     }
 
+    private static final class CachedStream {
+        final String url;
+        final long expiresAtMs;
+        CachedStream(String url, long expiresAtMs) {
+            this.url = url;
+            this.expiresAtMs = expiresAtMs;
+        }
+    }
+    private final Map<String, CachedStream> streamUrlCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void prefetchStreamUrl(String trackId) {
+        if (trackId == null || trackId.isEmpty()) return;
+        CachedStream c = streamUrlCache.get(trackId);
+        if (c != null && c.expiresAtMs > System.currentTimeMillis()) return;
+        try {
+            resolveStreamUrl(trackId);
+        } catch (Exception ignored) {
+        }
+    }
+
     public String resolveStreamUrl(String trackId) throws Exception {
+        CachedStream cached = streamUrlCache.get(trackId);
+        if (cached != null && cached.expiresAtMs > System.currentTimeMillis()) {
+            return cached.url;
+        }
+        String resolved = resolveStreamUrlUncached(trackId);
+        if (resolved != null && !resolved.isEmpty()) {
+            if (streamUrlCache.size() > 8) streamUrlCache.clear();
+            streamUrlCache.put(trackId, new CachedStream(resolved, System.currentTimeMillis() + 8 * 60 * 1000L));
+        }
+        return resolved;
+    }
+
+    private String resolveStreamUrlUncached(String trackId) throws Exception {
         String lastDetail = "";
         Map<String, String> dashXmlByQuality = new LinkedHashMap<>();
 
