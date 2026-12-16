@@ -1721,7 +1721,6 @@ body[data-layout="pure"] .plinth {
 }
 body[data-layout="pure"] .plinth-core {
   transform: scale(var(--core-scale, 1));
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 body[data-layout="pure"].pure-lyrics .plinth-core {
   transform: translateX(clamp(155px, 19vw, 255px)) scale(var(--core-scale, 1));

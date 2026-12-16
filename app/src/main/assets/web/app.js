@@ -511,6 +511,8 @@
       }
     });
   }
+  let lastPlinthScale = -1;
+  let lastCoreScale = -1;
   function fitStageLayout() {
     const layout = document.body.getAttribute("data-layout") || "studio";
     const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
@@ -520,8 +522,14 @@
       const availW = pureLyricsOpen ? vw * 0.62 : vw - 56;
       const maxCap = pureLyricsOpen ? 1.38 : 1.85;
       const coreScale = Math.max(0.50, Math.min(maxCap, availW / 640, (vh - 48) / 484));
-      document.documentElement.style.setProperty("--plinth-scale", "1");
-      document.documentElement.style.setProperty("--core-scale", coreScale.toFixed(3));
+      if (lastPlinthScale !== 1) {
+        lastPlinthScale = 1;
+        document.documentElement.style.setProperty("--plinth-scale", "1");
+      }
+      if (Math.abs(coreScale - lastCoreScale) > 0.004) {
+        lastCoreScale = coreScale;
+        document.documentElement.style.setProperty("--core-scale", coreScale.toFixed(3));
+      }
       return;
     }
 
@@ -533,8 +541,14 @@
       scale = Math.min(0.94, (vw - 320) / 640, (vh - 116) / 484);
     }
     scale = Math.max(0.40, scale);
-    document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
-    document.documentElement.style.setProperty("--core-scale", "1");
+    if (Math.abs(scale - lastPlinthScale) > 0.004) {
+      lastPlinthScale = scale;
+      document.documentElement.style.setProperty("--plinth-scale", scale.toFixed(3));
+    }
+    if (lastCoreScale !== 1) {
+      lastCoreScale = 1;
+      document.documentElement.style.setProperty("--core-scale", "1");
+    }
   }
   window.addEventListener("resize", fitStageLayout);
 
@@ -559,6 +573,10 @@
     if (layout === "pure") {
       openTab("player");
       bumpDimTimer();
+      requestAnimationFrame(() => {
+        fitStageLayout();
+        if (!focusEl(els.btnPureToStudio)) focusEl(els.btnPureLyrics);
+      });
     } else {
       if (pureLyricsOpen) setPureLyrics(false);
       if (!document.body.classList.contains("focus-mode")) {
@@ -3747,6 +3765,9 @@
     const key = e.key;
     const kc = e.keyCode;
 
+    if (document.body.getAttribute("data-layout") === "pure" || document.body.classList.contains("focus-mode")) {
+      bumpDimTimer();
+    }
     if (key === "Escape" || key === "BrowserBack" || key === "GoBack") {
       if (window.__onSpinDeckBack() === "handled") {
         e.preventDefault();
@@ -3840,7 +3861,7 @@
         if (els.pitchTrack.classList.contains("dpad-editing")) {
           updatePitchUi(pitchSpeed - 0.01, true);
         } else {
-          focusEl(document.getElementById("volumeBar")) || focusEl(document.getElementById("btnDockLayout"));
+          focusEl(document.getElementById("volumeBar")) || focusEl(document.getElementById("btnDockLayout")) || focusEl(els.btnPureToStudio) || focusEl(els.btnPureLyrics);
         }
         return;
       }
@@ -3892,7 +3913,31 @@
         e.preventDefault();
         if (t.id === "btnFlipSide") focusEl(hasPrismLed ? prismRainbowHit : document.getElementById("btnPlinthPower"));
         else if (t.id === "prismRainbowHit") focusEl(document.getElementById("btnPlinthPower"));
-        else focusEl(document.getElementById("btnPlayPause"));
+        else focusEl(document.getElementById("btnPlayPause")) || focusEl(els.btnPureToStudio) || focusEl(els.btnPureLyrics);
+        return;
+      }
+    }
+
+    // Pure-dock (Vitrola Pura: Letras / Estúdio) D-pad navigation
+    if (t && (t === els.btnPureLyrics || t === els.btnPureToStudio)) {
+      if (key === "ArrowLeft" || kc === 37) {
+        e.preventDefault();
+        if (t === els.btnPureToStudio) focusEl(els.btnPureLyrics);
+        else focusEl(document.getElementById("btnPlinthPower"));
+        return;
+      }
+      if (key === "ArrowRight" || kc === 39) {
+        e.preventDefault();
+        if (t === els.btnPureLyrics) focusEl(els.btnPureToStudio);
+        return;
+      }
+      if (key === "ArrowUp" || kc === 38) {
+        e.preventDefault();
+        focusEl(els.pitchTrack) || focusEl(document.getElementById("btnPlinthPower")) || focusEl(els.btnFlipSide);
+        return;
+      }
+      if (key === "ArrowDown" || kc === 40) {
+        e.preventDefault();
         return;
       }
     }
